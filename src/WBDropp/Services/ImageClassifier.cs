@@ -71,9 +71,7 @@ public sealed class ImageClassifier
         var bgR = borderR[borderR.Count / 2];
         var bgG = borderG[borderG.Count / 2];
         var bgB = borderB[borderB.Count / 2];
-        var backgroundLuminance = (bgR + bgG + bgB) / 3.0;
         const int shadowTolerance = 25;
-        var darkThreshold = Math.Min(190, backgroundLuminance - shadowTolerance);
         // A neutral shadow shifts all three channels together on a smooth backdrop.
         var colorDistanceThreshold = smoothBackdrop ? 3 * shadowTolerance * shadowTolerance : 35 * 35;
 
@@ -81,21 +79,37 @@ public sealed class ImageClassifier
         var foregroundCount = 0;
 
         for (var y = 0; y < SampleHeight; y++)
+        {
+            int rowR = bgR, rowG = bgG, rowB = bgB;
+            // Uneven studio lighting can darken both margins of a full-product shot.
+            // Estimate the local backdrop only when both sides agree with each other and the border.
+            var leftSample = y * stride + (EdgeBand / 2) * 4;
+            var rightSample = y * stride + (SampleWidth - 1 - EdgeBand / 2) * 4;
+            if (BackdropChannel(pixels[leftSample], pixels[rightSample], bgB) &&
+                BackdropChannel(pixels[leftSample + 1], pixels[rightSample + 1], bgG) &&
+                BackdropChannel(pixels[leftSample + 2], pixels[rightSample + 2], bgR))
+            {
+                rowB = (pixels[leftSample] + pixels[rightSample]) / 2;
+                rowG = (pixels[leftSample + 1] + pixels[rightSample + 1]) / 2;
+                rowR = (pixels[leftSample + 2] + pixels[rightSample + 2]) / 2;
+            }
+            var darkThreshold = Math.Min(190, (rowR + rowG + rowB) / 3.0 - shadowTolerance);
             for (var x = 0; x < SampleWidth; x++)
             {
                 var offset = y * stride + x * 4;
                 var b = pixels[offset];
                 var g = pixels[offset + 1];
                 var r = pixels[offset + 2];
-                var dr = r - bgR;
-                var dg = g - bgG;
-                var db = b - bgB;
+                var dr = r - rowR;
+                var dg = g - rowG;
+                var db = b - rowB;
                 var distanceSquared = dr * dr + dg * dg + db * db;
                 var luminance = (r + g + b) / 3.0;
                 var isForeground = distanceSquared > colorDistanceThreshold || luminance < darkThreshold;
                 foreground[y * SampleWidth + x] = isForeground;
                 if (isForeground) foregroundCount++;
             }
+        }
 
         var top = EdgeRate(foreground, 0, EdgeBand, 0, SampleWidth);
         var bottom = EdgeRate(foreground, SampleHeight - EdgeBand, SampleHeight, 0, SampleWidth);
@@ -111,6 +125,9 @@ public sealed class ImageClassifier
         var isCloseUp = foregroundRatio >= 0.32 && edgeTouchScore >= 0.12 && touchedEdges >= 2;
         return (isCloseUp, foregroundRatio, edgeTouchScore);
     }
+
+    private static bool BackdropChannel(int left, int right, int background) =>
+        Math.Abs(left - right) <= 30 && Math.Abs(left - background) <= 60 && Math.Abs(right - background) <= 60;
 
     private static double EdgeRate(bool[] mask, int fromY, int toY, int fromX, int toX)
     {

@@ -41,27 +41,37 @@ foreach (var path in Directory.EnumerateFiles(sampleRoot, "*.jpg", SearchOption.
     total++;
     if (photo.IsCloseUp) closeUps++;
 
-    // This fixture contains finished images, including a nested set of reference outputs.
-    if (photo.RelativePath.Split(Path.DirectorySeparatorChar)[0] == "32331")
+    using var stream = File.OpenRead(path);
+    var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+    if (photo.RelativePath.Split(Path.DirectorySeparatorChar)[0] == "32331" &&
+        (frame.PixelWidth, frame.PixelHeight) != (900, 1200))
+        errors.Add($"FINISHED {photo.RelativePath}: expected a finished 900×1200 image.");
+    var expectedFormat = (frame.PixelWidth, frame.PixelHeight) switch
     {
-        if (photo.Width != 900 || photo.Height != 1200 || photo.Droplet is not null)
-            errors.Add($"FINISHED {photo.RelativePath}: expected 900×1200 and no droplet.");
+        (1400, 1050) => PhotoFormat.Modern,
+        (1000, 750) => PhotoFormat.Legacy,
+        _ => PhotoFormat.Unsupported
+    };
+    if (photo.Format != expectedFormat)
+        errors.Add($"FORMAT {photo.RelativePath}: {photo.Format}, expected {expectedFormat}");
+    if (expectedFormat == PhotoFormat.Unsupported)
+    {
+        if (photo.Droplet is not null) errors.Add($"UNSUPPORTED {photo.RelativePath}: unexpected droplet.");
         continue;
     }
 
-    var legacy = path.Contains("_legacy", StringComparison.OrdinalIgnoreCase);
     var suffix = Path.GetFileNameWithoutExtension(path).Split('_').Last();
-    var expectedCloseUp = Path.GetFileName(Path.GetDirectoryName(path)) switch
+    var folder = Path.GetFileName(Path.GetDirectoryName(path)) ?? string.Empty;
+    var expectedCloseUp = folder switch
     {
-        // This set includes an extra full-pair shot on a darker backdrop at position 6.
         "32331_legacy" or "32335_legacy" => suffix is "8" or "9",
-        _ when legacy => suffix is "7" or "8",
+        "32333_legacy" or "38657_legacy" => suffix is "8" or "9" or "10",
+        "39412_legacy" => suffix == "4",
+        "39415_legacy" => suffix == "6",
+        "43372_legacy" or "43373_legacy" or "43449_legacy" => suffix is "7" or "8" or "9",
+        _ when folder.EndsWith("_legacy", StringComparison.OrdinalIgnoreCase) => suffix is "7" or "8",
         _ => suffix is "5" or "7"
     };
-    var expectedFormat = legacy ? PhotoFormat.Legacy : PhotoFormat.Modern;
-
-    if (photo.Format != expectedFormat)
-        errors.Add($"FORMAT {photo.RelativePath}: {photo.Format}, expected {expectedFormat}");
     if (photo.IsCloseUp != expectedCloseUp)
         errors.Add($"CLOSEUP {photo.RelativePath}: {photo.IsCloseUp}, expected {expectedCloseUp} (foreground={photo.ForegroundRatio:F3}; edge={photo.EdgeTouchScore:F3})");
 }

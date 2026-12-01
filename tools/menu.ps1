@@ -15,7 +15,7 @@ $repo = 'divangames/WB_Dropp'
 
 function Run([string]$program, [string[]]$arguments) {
     & $program @arguments | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "$program завершился с кодом $LASTEXITCODE." }
+    if ($LASTEXITCODE -ne 0) { throw "Команда «$program $($arguments[0])» завершилась с кодом $LASTEXITCODE." }
 }
 
 function Fingerprint($files, $base) {
@@ -103,7 +103,9 @@ function CommitPush([string]$commitMessage) {
 function Release {
     CheckOrigin
     Run gh @('auth','status','--hostname','github.com')
+    Write-Host "Собираю установщик для релиза $tag."
     Installer
+    Write-Host "Создание ZIP для автообновления."
     Compress-Archive -Path "$payload\*" -DestinationPath $zip -Force
     CommitPush "WB Dropp $tag"
     $headCommit = git rev-parse HEAD
