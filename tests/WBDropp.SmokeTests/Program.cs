@@ -41,9 +41,23 @@ foreach (var path in Directory.EnumerateFiles(sampleRoot, "*.jpg", SearchOption.
     total++;
     if (photo.IsCloseUp) closeUps++;
 
+    // This fixture contains finished images, including a nested set of reference outputs.
+    if (photo.RelativePath.Split(Path.DirectorySeparatorChar)[0] == "32331")
+    {
+        if (photo.Width != 900 || photo.Height != 1200 || photo.Droplet is not null)
+            errors.Add($"FINISHED {photo.RelativePath}: expected 900×1200 and no droplet.");
+        continue;
+    }
+
     var legacy = path.Contains("_legacy", StringComparison.OrdinalIgnoreCase);
     var suffix = Path.GetFileNameWithoutExtension(path).Split('_').Last();
-    var expectedCloseUp = legacy ? suffix is "7" or "8" : suffix is "5" or "7";
+    var expectedCloseUp = Path.GetFileName(Path.GetDirectoryName(path)) switch
+    {
+        // This set includes an extra full-pair shot on a darker backdrop at position 6.
+        "32331_legacy" or "32335_legacy" => suffix is "8" or "9",
+        _ when legacy => suffix is "7" or "8",
+        _ => suffix is "5" or "7"
+    };
     var expectedFormat = legacy ? PhotoFormat.Legacy : PhotoFormat.Modern;
 
     if (photo.Format != expectedFormat)

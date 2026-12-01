@@ -8,12 +8,15 @@ public sealed class SiteDownloadResult
     public int CatalogImageCount { get; init; }
     public int DownloadedImageCount { get; init; }
     public int FailedImageCount { get; init; }
+    public int RequestedVideos { get; init; }
+    public int DownloadedVideos { get; init; }
+    public int ExistingVideos { get; init; }
     public bool IsLegacy { get; init; }
     public string? FailureReason { get; init; }
     public IReadOnlyList<string> DownloadedPaths { get; init; } = [];
     public IReadOnlyList<string> Sizes { get; init; } = [];
     public IReadOnlyList<string> DownloadErrors { get; init; } = [];
-    public bool HasFolder => !string.IsNullOrWhiteSpace(FolderPath) && DownloadedImageCount > 0;
+    public bool HasFolder => !string.IsNullOrWhiteSpace(FolderPath) && (DownloadedImageCount > 0 || DownloadedVideos > 0 || ExistingVideos > 0);
 }
 
 public sealed record SiteDownloadProgress(

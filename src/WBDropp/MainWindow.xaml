@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:models="clr-namespace:WBDropp.Models"
-        Title="WB Dropp" Width="1180" Height="820" MinWidth="980" MinHeight="700"
+        Icon="WBDropp.ico" Title="WB Dropp" Width="1180" Height="820" MinWidth="980" MinHeight="700"
         WindowStartupLocation="CenterScreen" WindowStyle="None" Background="{StaticResource CanvasBrush}"
         AllowDrop="True" Loaded="Window_Loaded" Closing="Window_Closing"
         DragEnter="Window_DragEnter" DragLeave="Window_DragLeave" Drop="Window_Drop">
@@ -12,6 +12,35 @@
   </shell:WindowChrome.WindowChrome>
 
   <Window.Resources>
+    <Style x:Key="ResultMark" TargetType="Path">
+      <Setter Property="Width" Value="18"/>
+      <Setter Property="Height" Value="18"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Stroke" Value="{StaticResource SuccessBrush}"/>
+      <Setter Property="StrokeThickness" Value="1.8"/>
+      <Setter Property="StrokeLineJoin" Value="Round"/>
+      <Setter Property="StrokeStartLineCap" Value="Round"/>
+      <Setter Property="StrokeEndLineCap" Value="Round"/>
+      <Setter Property="Data" Value="M2,9 A7,7 0 1 1 16,9 A7,7 0 1 1 2,9 Z M5.4,9 L8,11.5 L12.6,6.6"/>
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Style.Triggers>
+        <Trigger Property="Tag" Value="Success"><Setter Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger Property="Tag" Value="Error">
+          <Setter Property="Visibility" Value="Visible"/>
+          <Setter Property="Stroke" Value="#B91C1C"/>
+          <Setter Property="Data" Value="M2,9 A7,7 0 1 1 16,9 A7,7 0 1 1 2,9 Z M6.5,6.5 L11.5,11.5 M11.5,6.5 L6.5,11.5"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+
+    <Style x:Key="OpenFolderResultStyle" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+      <Setter Property="Content" Value="Перейти к папке"/>
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="Margin" Value="0,9,0,0"/>
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <EventSetter Event="Click" Handler="OpenResultFolder_Click"/>
+    </Style>
+
     <Style x:Key="BadgeStyle" TargetType="Border">
       <Setter Property="Background" Value="#F4F4F2"/>
       <Setter Property="CornerRadius" Value="6"/>
@@ -67,31 +96,30 @@
           </Border>
 
           <StackPanel Grid.Column="2" Margin="8,0,18,0">
-            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis"/>
-            <TextBlock Text="{Binding SourcePath}" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
-            <TextBlock Text="{Binding Summary}" Foreground="#525252" FontSize="11" Margin="0,9,0,0"/>
+            <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding SourcePath}" ToolTip="{Binding SourcePath}" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Foreground="#525252" FontSize="11" Margin="0,9,0,0"/>
           </StackPanel>
 
           <StackPanel Grid.Column="3" VerticalAlignment="Center">
             <DockPanel LastChildFill="True" Margin="0,0,0,7">
-              <Ellipse Width="6" Height="6" Fill="#A3A3A3" Margin="0,0,7,0" VerticalAlignment="Center">
-                <Ellipse.Style>
-                  <Style TargetType="Ellipse">
-                    <Setter Property="Fill" Value="#A3A3A3"/>
+              <Path Margin="0,0,6,0">
+                <Path.Style>
+                  <Style TargetType="Path" BasedOn="{StaticResource ResultMark}">
                     <Style.Triggers>
-                      <DataTrigger Binding="{Binding IsComplete}" Value="True"><Setter Property="Fill" Value="{StaticResource SuccessBrush}"/></DataTrigger>
-                      <DataTrigger Binding="{Binding HasError}" Value="True"><Setter Property="Fill" Value="#DC2626"/></DataTrigger>
+                      <DataTrigger Binding="{Binding IsComplete}" Value="True"><Setter Property="Tag" Value="Success"/></DataTrigger>
+                      <DataTrigger Binding="{Binding HasError}" Value="True"><Setter Property="Tag" Value="Error"/></DataTrigger>
                     </Style.Triggers>
                   </Style>
-                </Ellipse.Style>
-              </Ellipse>
-              <TextBlock Text="{Binding Status}" Foreground="{StaticResource MutedBrush}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                </Path.Style>
+              </Path>
+              <TextBlock VerticalAlignment="Center" Text="{Binding Status}" ToolTip="{Binding Status}" Foreground="{StaticResource MutedBrush}" FontSize="11" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
             <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}"/>
           </StackPanel>
 
           <Button Grid.Column="4" Style="{StaticResource IconButtonStyle}" Tag="{Binding}" Click="RemovePack_Click" ToolTip="Убрать пак">
-            <Path Data="M4,4 L12,12 M12,4 L4,12" Stroke="#A3A3A3" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="12" Height="12"/>
+            <Path Data="M4,4 L12,12 M12,4 L4,12" Stroke="#A3A3A3" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="12" Height="12"/>
           </Button>
         </Grid>
       </Border>
@@ -113,20 +141,23 @@
             <ColumnDefinition Width="124"/>
           </Grid.ColumnDefinitions>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Border Width="30" Height="30" CornerRadius="9" Background="{StaticResource InkBrush}">
-              <Grid>
-                <Path Data="M3,3 L13,3 13,13 3,13 Z M6,6 L16,6 16,16 6,16 Z" Stroke="White" StrokeThickness="1.5" Fill="Transparent" Width="16" Height="16" Stretch="Uniform"/>
-              </Grid>
+            <Border Width="30" Height="30" Background="#111111" CornerRadius="6" VerticalAlignment="Center"
+                    UseLayoutRounding="True" SnapsToDevicePixels="True">
+              <Canvas Width="30" Height="30" ClipToBounds="True">
+                <Path Fill="White" Data="M6,4 H9 V7 H14 V10 H9 V21 H21 V17 H24 V21 H26 V24 H24 V26 H21 V24 H6 V10 H4 V7 H6 Z"/>
+                <Path Fill="#FF7900" Data="M15,7 H24 V16 H21 V10 H15 Z"/>
+                <Path Fill="White" Data="M10,17 L14,11 L16.5,14.5 L18,13 L20.5,17 H16.5 V18 H18 L15,20.5 L12,18 H13.5 V17 Z"/>
+              </Canvas>
             </Border>
             <TextBlock Text="WB Dropp" FontWeight="SemiBold" FontSize="14" Margin="10,0,0,0" VerticalAlignment="Center"/>
-            <Border Background="#EEEDEB" CornerRadius="5" Padding="6,2" Margin="8,0,0,0">
-              <TextBlock Text="0.2.0" FontSize="10" Foreground="{StaticResource MutedBrush}"/>
+            <Border Background="#EEEDEB" CornerRadius="5" Padding="6,2" Margin="8,0,0,0" VerticalAlignment="Center">
+              <TextBlock x:Name="VersionText" FontSize="10" Foreground="{StaticResource MutedBrush}"/>
             </Border>
           </StackPanel>
 
           <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
             <Button x:Name="UpdateButton" Style="{StaticResource SecondaryButtonStyle}" Height="30" Padding="11,0" FontSize="11" Margin="0,0,8,0" Visibility="Collapsed" Click="UpdateButton_Click"/>
-            <Border Background="#F0EFED" CornerRadius="14" Padding="10,5">
+            <Border Background="#F0EFED" CornerRadius="14" Padding="10,5" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal">
                 <Ellipse x:Name="PhotoshopDot" Width="6" Height="6" Fill="#A3A3A3" VerticalAlignment="Center" Margin="0,0,7,0"/>
                 <TextBlock x:Name="PhotoshopStatusText" Text="Photoshop" FontSize="11" Foreground="#525252"/>
@@ -148,7 +179,15 @@
           <ColumnDefinition Width="300"/>
         </Grid.ColumnDefinitions>
 
-        <Grid Grid.Column="0" Margin="0,0,20,0">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Border Grid.Row="0" Background="#EEEDEB" CornerRadius="11" Padding="3" Margin="0,0,0,16" HorizontalAlignment="Left">
+            <UniformGrid Columns="3">
+              <RadioButton x:Name="FoldersSourceMode" GroupName="SourceMode" Content="Из папок" IsChecked="True" Style="{StaticResource SegmentStyle}" MinWidth="130" Checked="SourceMode_Checked"/>
+              <RadioButton x:Name="SiteSourceMode" GroupName="SourceMode" Content="Из интернета" Style="{StaticResource SegmentStyle}" MinWidth="130" Checked="SourceMode_Checked"/>
+              <RadioButton x:Name="FinalSourceMode" GroupName="SourceMode" Content="Итоговая проверка" Style="{StaticResource SegmentStyle}" MinWidth="130" Checked="SourceMode_Checked"/>
+            </UniformGrid>
+          </Border>
+        <Grid x:Name="PacksPanel" Grid.Row="1" Grid.Column="0" Margin="0,0,20,0">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -156,24 +195,24 @@
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
 
-          <Border Grid.Row="0" Background="#EEEDEB" CornerRadius="11" Padding="3" Margin="0,0,0,16" HorizontalAlignment="Left">
-            <UniformGrid Columns="2">
-              <RadioButton x:Name="FoldersSourceMode" GroupName="SourceMode" Content="Из папок" IsChecked="True" Style="{StaticResource SegmentStyle}" MinWidth="130" Checked="SourceMode_Checked"/>
-              <RadioButton x:Name="SiteSourceMode" GroupName="SourceMode" Content="С сайта" Style="{StaticResource SegmentStyle}" MinWidth="130" Checked="SourceMode_Checked"/>
-            </UniformGrid>
-          </Border>
 
-          <DockPanel Grid.Row="1" Margin="0,0,0,16">
-            <StackPanel DockPanel.Dock="Left">
+
+          <Grid Grid.Row="1" Margin="0,0,0,16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel Margin="0,0,12,0">
               <TextBlock x:Name="SourceTitleText" Text="Паки товаров" FontSize="24" FontWeight="SemiBold"/>
-              <TextBlock x:Name="SummaryText" Text="Добавьте папки с фотографиями" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,5,0,0"/>
+              <TextBlock x:Name="SummaryText" TextWrapping="Wrap" Text="Добавьте папки с фотографиями" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,5,0,0"/>
             </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
               <CheckBox x:Name="SelectAllCheckBox" Style="{StaticResource CompactCheckBoxStyle}" Content="Все паки" Margin="0,0,14,0" VerticalAlignment="Center" Visibility="Collapsed" Click="SelectAll_Click"/>
-              <Button x:Name="ClearButton" Style="{StaticResource SecondaryButtonStyle}" Content="Очистить" Height="36" Margin="0,0,8,0" Click="Clear_Click" IsEnabled="False"/>
-              <Button x:Name="AddFolderButton" Style="{StaticResource SecondaryButtonStyle}" Content="+ Добавить папку" Height="36" Click="AddFolder_Click"/>
+              <Button x:Name="ClearButton" Style="{StaticResource SecondaryButtonStyle}" Width="36" Padding="0" AutomationProperties.Name="Очистить" ToolTip="Очистить" ToolTipService.ShowOnDisabled="True" Height="36" Margin="0,0,8,0" Click="Clear_Click" IsEnabled="False">
+                <Path Width="18" Height="18" Stretch="Uniform" Stroke="{StaticResource InkBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M3,5 H17 M7,5 V3 H13 V5 M5,5 L6,17 H14 L15,5 M8,8 V14 M12,8 V14"/>
+              </Button>
+              <Button x:Name="AddFolderButton" Style="{StaticResource SecondaryButtonStyle}" Width="36" Padding="0" AutomationProperties.Name="Добавить папку" ToolTip="Добавить папку" ToolTipService.ShowOnDisabled="True" Height="36" Click="AddFolder_Click">
+                <Path Width="18" Height="18" Stretch="Uniform" Stroke="{StaticResource InkBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M2,5 H8 L10,7 H18 V17 H2 Z M10,9 V15 M7,12 H13"/>
+              </Button>
             </StackPanel>
-          </DockPanel>
+          </Grid>
 
           <Border x:Name="DropZone" Grid.Row="2" BorderBrush="#D6D3D1" BorderThickness="1.5" CornerRadius="14" Padding="16" Margin="0,0,0,16" Background="#FBFBFA">
             <Grid>
@@ -192,10 +231,17 @@
           <Border x:Name="SitePanel" Grid.Row="2" Background="#FBFBFA" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="15" Margin="0,0,0,16" Visibility="Collapsed">
             <Grid>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-              <DockPanel Margin="0,0,0,11">
-                <TextBlock Text="Загрузка из каталога OutmaxShop" FontWeight="SemiBold" FontSize="13"/>
-                <TextBlock Text="YML-каталог" Foreground="#A3A3A3" FontSize="10" HorizontalAlignment="Right"/>
-              </DockPanel>
+              <Grid Margin="0,0,0,11">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="Каталог OutmaxShop" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                  <Path x:Name="CatalogMark" Style="{StaticResource ResultMark}" Margin="0,0,5,0"/>
+                  <TextBlock x:Name="CatalogStatus" Foreground="{StaticResource MutedBrush}" FontSize="11" VerticalAlignment="Center"/>
+                  <Button x:Name="RetryCatalog" Click="RetryCatalog_Click" Visibility="Collapsed" Style="{StaticResource SecondaryButtonStyle}" Width="30" Height="30" Padding="0" Margin="8,0,0,0" ToolTip="Обновить каталог" AutomationProperties.Name="Обновить каталог">
+                    <Path Width="15" Height="15" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M19,9 A7.5,7.5 0 1 0 19,15 M19,4 L19,9 L14,9"/>
+                  </Button>
+                </StackPanel>
+              </Grid>
               <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="210"/></Grid.ColumnDefinitions>
                 <StackPanel Margin="0,0,12,0">
@@ -212,14 +258,20 @@
                   <TextBlock Text="ПАПКА ЗАГРУЗКИ" FontSize="9" FontWeight="SemiBold" Foreground="#A3A3A3" Margin="0,0,0,6"/>
                   <Border Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="9" Padding="9">
                     <DockPanel>
-                      <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" Width="30" Height="28" Content="…" FontSize="18" Click="ChooseDownload_Click" ToolTip="Выбрать папку"/>
+                      <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" Width="30" Height="28" Click="ChooseDownload_Click" AutomationProperties.Name="Выбрать папку загрузки" ToolTip="Выбрать папку">
+                        <Path Fill="{StaticResource MutedBrush}" Data="M0,2 A1.5,1.5 0 1 1 3,2 A1.5,1.5 0 1 1 0,2 M5,2 A1.5,1.5 0 1 1 8,2 A1.5,1.5 0 1 1 5,2 M10,2 A1.5,1.5 0 1 1 13,2 A1.5,1.5 0 1 1 10,2" Stretch="Uniform" Width="13" Height="3"/>
+                      </Button>
                       <TextBlock x:Name="DownloadPathText" Text="Не выбрана" FontSize="10" Foreground="#525252" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,6,0"/>
                     </DockPanel>
                   </Border>
-                  <TextBlock Text="Сначала скачайте паки, затем отметьте нужные для Photoshop." FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" LineHeight="14" Margin="0,9,0,0"/>
+                  <TextBlock x:Name="SiteWorkflowHint" Text="Сначала скачайте паки, затем отметьте нужные для Photoshop." FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" LineHeight="14" Margin="0,9,0,0"/>
                 </StackPanel>
               </Grid>
-              <CheckBox x:Name="DownloadOnlyCheckBox" Grid.Row="2" Style="{StaticResource CompactCheckBoxStyle}" Content="Выгрузить без кадрирования" Margin="0,13,0,0" Checked="DownloadOnly_Checked" Unchecked="DownloadOnly_Checked"/>
+              <WrapPanel Grid.Row="2" Margin="0,13,0,0">
+                <CheckBox x:Name="DownloadOnlyCheckBox" Style="{StaticResource CompactCheckBoxStyle}" Content="Выгрузить без кадрирования" Margin="0,0,20,0" Checked="DownloadOnly_Checked" Unchecked="DownloadOnly_Checked"/>
+                <CheckBox Margin="0,0,20,0" x:Name="IncludeVideosCheckBox" Style="{StaticResource CompactCheckBoxStyle}" Content="Скачивать видео" ToolTip="Сохранять видео рядом с фотографиями товара"/>
+                <CheckBox x:Name="VideosOnlyCheckBox" Style="{StaticResource CompactCheckBoxStyle}" Content="Только видео" Checked="DownloadOnly_Checked" Unchecked="DownloadOnly_Checked"/>
+              </WrapPanel>
             </Grid>
           </Border>
 
@@ -227,7 +279,7 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <ItemsControl x:Name="PackList" ItemsSource="{Binding Packs}"/>
             </ScrollViewer>
-            <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,30,0,0">
+            <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center">
               <Border Width="64" Height="64" CornerRadius="20" Background="#EEEDEB">
                 <Path Data="M3,5 L9,5 11,7 21,7 21,18 C21,19.1 20.1,20 19,20 L3,20 C1.9,20 1,19.1 1,18 L1,7 C1,5.9 1.9,5 3,5 Z" Stroke="#A8A29E" StrokeThickness="1.4" Fill="Transparent" Width="25" Height="24" Stretch="Uniform"/>
               </Border>
@@ -237,84 +289,230 @@
           </Grid>
         </Grid>
 
-        <Border Grid.Column="1" Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="15" Padding="18">
+        <Border x:Name="ProcessingOptions" Grid.Column="1" Grid.RowSpan="2" Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="15" Padding="18">
           <Grid>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto"/>
-              <RowDefinition Height="Auto"/>
-              <RowDefinition Height="Auto"/>
-              <RowDefinition Height="*"/>
-              <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
+            <ScrollViewer x:Name="OptionsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <Grid MinHeight="{Binding ViewportHeight, ElementName=OptionsScroll}">
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="*"/>
+                  <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-            <StackPanel x:Name="ResultOptionsPanel" Grid.Row="0">
-              <TextBlock Text="Результат" FontSize="16" FontWeight="SemiBold"/>
-              <TextBlock Text="Куда сохранить обработанные фото" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,0"/>
-              <Border Background="#F0EFED" CornerRadius="10" Padding="3" Margin="0,15,0,0">
-                <UniformGrid Columns="2">
-                  <RadioButton x:Name="ReplaceMode" GroupName="OutputMode" Content="Заменить" IsChecked="True" Style="{StaticResource SegmentStyle}" Checked="OutputMode_Checked"/>
-                  <RadioButton x:Name="FolderMode" GroupName="OutputMode" Content="В папку" Style="{StaticResource SegmentStyle}" Checked="OutputMode_Checked"/>
-                </UniformGrid>
-              </Border>
-            </StackPanel>
-
-            <Border x:Name="OutputFolderPanel" Grid.Row="1" Background="#FAFAF9" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="11" Margin="0,12,0,0" Visibility="Collapsed">
-              <DockPanel>
-                <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" Width="32" Height="30" Click="ChooseOutput_Click" ToolTip="Выбрать папку">
-                  <TextBlock Text="…" FontSize="18" Margin="0,-5,0,0"/>
-                </Button>
-                <StackPanel Margin="0,0,8,0">
-                  <TextBlock Text="ПАПКА СОХРАНЕНИЯ" FontSize="9" FontWeight="SemiBold" Foreground="#A3A3A3"/>
-                  <TextBlock x:Name="OutputPathText" Text="Не выбрана" FontSize="11" Foreground="#525252" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                <StackPanel x:Name="ResultOptionsPanel" Grid.Row="0">
+                  <TextBlock Text="Результат" FontSize="16" FontWeight="SemiBold"/>
+                  <TextBlock Text="Куда сохранить обработанные фото" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,0"/>
+                  <Border Background="#F0EFED" CornerRadius="10" Padding="3" Margin="0,15,0,0">
+                    <UniformGrid Columns="2">
+                      <RadioButton x:Name="ReplaceMode" GroupName="OutputMode" Content="Заменить" IsChecked="True" Style="{StaticResource SegmentStyle}" Checked="OutputMode_Checked"/>
+                      <RadioButton x:Name="FolderMode" GroupName="OutputMode" Content="В папку" Style="{StaticResource SegmentStyle}" Checked="OutputMode_Checked"/>
+                    </UniformGrid>
+                  </Border>
                 </StackPanel>
-              </DockPanel>
-            </Border>
 
-            <StackPanel x:Name="RoutingPanel" Grid.Row="2" Margin="0,20,0,0">
-              <TextBlock Text="Автомаршрутизация" FontSize="12" FontWeight="SemiBold"/>
-              <Grid Margin="0,12,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Ellipse Width="7" Height="7" Fill="#2563EB" VerticalAlignment="Top" Margin="0,4,0,0"/>
-                <StackPanel Grid.Column="1">
-                  <TextBlock Text="1400×1050" FontSize="11" FontWeight="SemiBold"/>
-                  <TextBlock Text="Кадрирование / крупняк" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0"/>
+                <Border x:Name="OutputFolderPanel" Grid.Row="1" Background="#FAFAF9" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="11" Margin="0,12,0,0" Visibility="Collapsed">
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" Width="32" Height="30" AutomationProperties.Name="Выбрать папку сохранения" Click="ChooseOutput_Click" ToolTip="Выбрать папку">
+                      <Path Fill="{StaticResource MutedBrush}" Data="M0,2 A1.5,1.5 0 1 1 3,2 A1.5,1.5 0 1 1 0,2 M5,2 A1.5,1.5 0 1 1 8,2 A1.5,1.5 0 1 1 5,2 M10,2 A1.5,1.5 0 1 1 13,2 A1.5,1.5 0 1 1 10,2" Stretch="Uniform" Width="13" Height="3"/>
+                    </Button>
+                    <StackPanel Margin="0,0,8,0">
+                      <TextBlock Text="ПАПКА СОХРАНЕНИЯ" FontSize="9" FontWeight="SemiBold" Foreground="#A3A3A3"/>
+                      <TextBlock x:Name="OutputPathText" Text="Не выбрана" FontSize="11" Foreground="#525252" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+
+                <StackPanel x:Name="RoutingPanel" Grid.Row="2" Margin="0,20,0,0">
+                  <TextBlock Text="Автомаршрутизация" FontSize="12" FontWeight="SemiBold"/>
+                  <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Ellipse Width="7" Height="7" Fill="#2563EB" VerticalAlignment="Top" Margin="0,4,0,0"/>
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="1400×1050" FontSize="11" FontWeight="SemiBold"/>
+                      <TextBlock Text="Кадрирование / крупняк" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                  </Grid>
+                  <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Ellipse Width="7" Height="7" Fill="#7C3AED" VerticalAlignment="Top" Margin="0,4,0,0"/>
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="1000×750 · Legacy" FontSize="11" FontWeight="SemiBold"/>
+                      <TextBlock Text="Legacy кадрирование / крупняк" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                  </Grid>
+                  <Border Background="#FFF7ED" CornerRadius="9" Padding="10" Margin="0,15,0,0">
+                    <TextBlock Text="Крупный кадр определяется по заполнению кадра и касанию нескольких границ." TextWrapping="Wrap" FontSize="10" Foreground="#9A3412" LineHeight="15"/>
+                  </Border>
+                </StackPanel>
+
+                <Border x:Name="DownloadOnlyHint" Grid.Row="2" Background="#F0FDF4" CornerRadius="10" Padding="12" Margin="0,20,0,0" Visibility="Collapsed" VerticalAlignment="Top">
+                  <StackPanel>
+                    <TextBlock Text="Только выгрузка" FontSize="12" FontWeight="SemiBold" Foreground="#166534"/>
+                    <TextBlock x:Name="DownloadHintText" Text="Фотографии сохранятся по артикулам без запуска Photoshop и изменения файлов." FontSize="10" Foreground="#166534" TextWrapping="Wrap" LineHeight="15" Margin="0,5,0,0"/>
+                  </StackPanel>
+                </Border>
+
+                <Border x:Name="RunNotice" Grid.Row="3" VerticalAlignment="Bottom" Background="#F0FDF4" CornerRadius="10" Padding="11" Margin="0,15,0,12" Visibility="Collapsed">
+                  <StackPanel>
+                    <DockPanel>
+                      <Path x:Name="RunNoticeMark" Style="{StaticResource ResultMark}" Margin="0,0,6,0" VerticalAlignment="Top"/>
+                      <TextBlock x:Name="RunNoticeText" TextWrapping="Wrap" FontSize="11" Foreground="#166534" LineHeight="16"/>
+                    </DockPanel>
+                    <Button x:Name="OpenRunFolder" Style="{StaticResource OpenFolderResultStyle}"/>
+                    <Button x:Name="OpenReportButton" Style="{StaticResource SecondaryButtonStyle}" Content="Открыть отчёт" Height="34" Margin="0,9,0,0" Visibility="Collapsed" Click="OpenReport_Click"/>
+                  </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Row="4">
+                  <ProgressBar x:Name="OverallProgress" Minimum="0" Maximum="100" Value="0" Height="5" Margin="0,0,0,10" Visibility="Collapsed"/>
+                  <Button x:Name="StartButton" Style="{StaticResource PrimaryButtonStyle}" Content="Добавьте папки" IsEnabled="False" Click="Start_Click"/>
+                  <Button x:Name="CancelButton" Style="{StaticResource SecondaryButtonStyle}" Content="Остановить после текущего фото" Visibility="Collapsed" Margin="0,8,0,0" Click="Cancel_Click"/>
+                  <TextBlock x:Name="PhotoshopHint" Text="Photoshop обрабатывает фото по одному — безопасно для actions" TextAlignment="Center" TextWrapping="Wrap" FontSize="9" Foreground="#A3A3A3" Margin="8,10,8,0"/>
                 </StackPanel>
               </Grid>
-              <Grid Margin="0,12,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Ellipse Width="7" Height="7" Fill="#7C3AED" VerticalAlignment="Top" Margin="0,4,0,0"/>
-                <StackPanel Grid.Column="1">
-                  <TextBlock Text="1000×750 · Legacy" FontSize="11" FontWeight="SemiBold"/>
-                  <TextBlock Text="Legacy кадрирование / крупняк" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0"/>
+            </ScrollViewer>
+            <ScrollViewer x:Name="FinalResultPane" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <Grid MinHeight="{Binding ViewportHeight, ElementName=FinalResultPane}">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <StackPanel>
+                  <TextBlock Text="Результат" FontSize="16" FontWeight="SemiBold"/>
+                  <TextBlock Text="Итоговая проверка · 900 × 1200" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,4,0,16"/>
+                  <Border Background="#FFF7ED" CornerRadius="9" Padding="10">
+                    <TextBlock Text="После нажатия «Начать проверку» фото другого размера будут заменены на 900 × 1200 с белыми полями." TextWrapping="Wrap" Foreground="#9A3412" FontSize="11"/>
+                  </Border>
+                  <Grid Margin="0,16,0,0">
+                    <Grid.Resources>
+                      <Style TargetType="TextBlock">
+                        <Setter Property="VerticalAlignment" Value="Center"/>
+                      </Style>
+                    </Grid.Resources>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" MinHeight="26"/><RowDefinition Height="Auto" MinHeight="26"/><RowDefinition Height="Auto" MinHeight="26"/></Grid.RowDefinitions>
+                    <Path x:Name="FinalCorrectMark" Style="{StaticResource ResultMark}" HorizontalAlignment="Left"/>
+                    <TextBlock Grid.Column="1" Text="Подходящий размер"/>
+                    <TextBlock x:Name="FinalCorrectCount" Grid.Column="2" Text="0" HorizontalAlignment="Right" FontWeight="SemiBold"/>
+                    <Path x:Name="FinalReplacedMark" Grid.Row="1" Style="{StaticResource ResultMark}" HorizontalAlignment="Left"/>
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="Заменено"/>
+                    <TextBlock x:Name="FinalReplacedCount" Grid.Row="1" Grid.Column="2" Text="0" HorizontalAlignment="Right" FontWeight="SemiBold"/>
+                    <Path x:Name="FinalErrorMark" Grid.Row="2" Style="{StaticResource ResultMark}" HorizontalAlignment="Left"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="Ошибок"/>
+                    <TextBlock x:Name="FinalFailedCount" Grid.Row="2" Grid.Column="2" Text="0" HorizontalAlignment="Right" FontWeight="SemiBold"/>
+                  </Grid>
+                  <Expander x:Name="FinalErrorPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                    <ListBox x:Name="FinalErrors" MaxHeight="162" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                      <ListBox.ItemTemplate><DataTemplate>
+                        <DockPanel Margin="4">
+                          <Path Style="{StaticResource ResultMark}" Tag="Error" VerticalAlignment="Top" Margin="0,0,6,0"/>
+                          <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                        </DockPanel>
+                      </DataTemplate></ListBox.ItemTemplate>
+                    </ListBox>
+                  </Expander>
+                </StackPanel>
+                <StackPanel Grid.Row="2" Margin="0,18,0,0">
+                  <DockPanel>
+                    <Path x:Name="FinalOverallMark" Style="{StaticResource ResultMark}" Margin="0,0,6,0" VerticalAlignment="Top"/>
+                    <TextBlock x:Name="FinalStatus" Text="Ожидание файлов" FontWeight="SemiBold" TextWrapping="Wrap" FontSize="12"/>
+                  </DockPanel>
+                  <ProgressBar x:Name="CheckOverallBar" Height="5" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.Name="Общий прогресс проверки"/>
+                  <Button x:Name="OpenCheckedFolder" Style="{StaticResource OpenFolderResultStyle}"/>
+                  <Button x:Name="StartCheck" Style="{StaticResource PrimaryButtonStyle}" Content="Начать проверку" IsEnabled="False" Margin="0,10,0,0" Click="StartCheck_Click"/>
+                  <Button x:Name="StopCheck" Style="{StaticResource SecondaryButtonStyle}" Content="Остановить" Margin="0,10,0,0" Visibility="Collapsed" Click="StopCheck_Click"/>
                 </StackPanel>
               </Grid>
-              <Border Background="#FFF7ED" CornerRadius="9" Padding="10" Margin="0,15,0,0">
-                <TextBlock Text="Крупный кадр определяется по заполнению кадра и касанию нескольких границ." TextWrapping="Wrap" FontSize="10" Foreground="#9A3412" LineHeight="15"/>
-              </Border>
-            </StackPanel>
-
-            <Border x:Name="DownloadOnlyHint" Grid.Row="2" Background="#F0FDF4" CornerRadius="10" Padding="12" Margin="0,20,0,0" Visibility="Collapsed" VerticalAlignment="Top">
-              <StackPanel>
-                <TextBlock Text="Только выгрузка" FontSize="12" FontWeight="SemiBold" Foreground="#166534"/>
-                <TextBlock Text="Фотографии сохранятся по артикулам без запуска Photoshop и изменения файлов." FontSize="10" Foreground="#166534" TextWrapping="Wrap" LineHeight="15" Margin="0,5,0,0"/>
-              </StackPanel>
-            </Border>
-
-            <Border x:Name="RunNotice" Grid.Row="3" VerticalAlignment="Bottom" Background="#F0FDF4" CornerRadius="10" Padding="11" Margin="0,15,0,12" Visibility="Collapsed">
-              <StackPanel>
-                <TextBlock x:Name="RunNoticeText" TextWrapping="Wrap" FontSize="11" Foreground="#166534" LineHeight="16"/>
-                <Button x:Name="OpenReportButton" Style="{StaticResource SecondaryButtonStyle}" Content="Открыть отчёт" Height="34" Margin="0,9,0,0" Visibility="Collapsed" Click="OpenReport_Click"/>
-              </StackPanel>
-            </Border>
-
-            <StackPanel Grid.Row="4">
-              <ProgressBar x:Name="OverallProgress" Minimum="0" Maximum="100" Value="0" Height="5" Margin="0,0,0,10" Visibility="Collapsed"/>
-              <Button x:Name="StartButton" Style="{StaticResource PrimaryButtonStyle}" Content="Добавьте папки" IsEnabled="False" Click="Start_Click"/>
-              <Button x:Name="CancelButton" Style="{StaticResource SecondaryButtonStyle}" Content="Остановить после текущего фото" Visibility="Collapsed" Margin="0,8,0,0" Click="Cancel_Click"/>
-              <TextBlock Text="Photoshop обрабатывает фото по одному — безопасно для actions" TextAlignment="Center" TextWrapping="Wrap" FontSize="9" Foreground="#A3A3A3" Margin="8,10,8,0"/>
-            </StackPanel>
+            </ScrollViewer>
           </Grid>
         </Border>
+        <Grid x:Name="FinalPanel" Grid.Row="1" Grid.Column="0" Margin="0,0,20,0" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <TextBlock Text="Проверка размера изображений" FontSize="24" FontWeight="SemiBold"/>
+          <Border x:Name="FinalDropZone" Grid.Row="1" Margin="0,14,0,14" Padding="16" Background="#FBFBFA" BorderBrush="#D6D3D1" BorderThickness="1.5" CornerRadius="14">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Border Width="34" Height="34" VerticalAlignment="Center" CornerRadius="9" Background="{StaticResource AccentSoftBrush}">
+                  <Path Data="M3,5 L9,5 11,7 21,7 21,18 C21,19.1 20.1,20 19,20 L3,20 C1.9,20 1,19.1 1,18 L1,7 C1,5.9 1.9,5 3,5 Z"
+                        Stroke="{StaticResource AccentBrush}" StrokeThickness="1.6" Fill="Transparent" Width="21" Height="20" Stretch="Uniform"/>
+                </Border>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,18,0">
+                <TextBlock Text="Перетащите файлы или папки" FontWeight="SemiBold" FontSize="14"/>
+                <TextBlock Text="JPEG, PNG, TIFF и BMP, включая вложенные папки." TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="Выбрать файлы" Height="36" Style="{StaticResource SecondaryButtonStyle}" Click="FinalFiles_Click" Margin="0,0,8,0"/>
+                <Button Content="Выбрать папки" Height="36" Style="{StaticResource SecondaryButtonStyle}" Click="FinalFolders_Click"/>
+              </StackPanel>
+            </Grid>
+          </Border>
+          <ListBox x:Name="FinalInputList" Grid.Row="2" Visibility="Collapsed" BorderThickness="0" Background="Transparent"
+                   Padding="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                   AutomationProperties.Name="Очередь итоговой проверки">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="12,7" Margin="0,0,0,5">
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" Content="×" FontSize="18"
+                            Tag="{Binding}" Click="RemoveFinalInput_Click" Margin="8,0,0,0"
+                            AutomationProperties.Name="Убрать из очереди" ToolTip="Убрать из очереди"/>
+                    <TextBlock Text="{Binding}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <ListBox x:Name="FinalFolderList" Grid.Row="2" BorderThickness="0" Background="Transparent" Padding="0"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling">
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem">
+                <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType={x:Type ScrollContentPresenter}}}"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Focusable" Value="False"/>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter>
+              </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="13" Padding="15" Margin="0,0,0,8">
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="175"/></Grid.ColumnDefinitions>
+                    <Border Width="34" Height="34" VerticalAlignment="Center" CornerRadius="9" Background="{StaticResource AccentSoftBrush}">
+                  <Path Data="M3,5 L9,5 11,7 21,7 21,18 C21,19.1 20.1,20 19,20 L3,20 C1.9,20 1,19.1 1,18 L1,7 C1,5.9 1.9,5 3,5 Z"
+                        Stroke="{StaticResource AccentBrush}" StrokeThickness="1.6" Fill="Transparent" Width="21" Height="20" Stretch="Uniform"/>
+                </Border>
+                    <StackPanel Grid.Column="1" Margin="12,0,20,0">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}"/>
+                      <TextBlock Text="{Binding Folder}" Foreground="{StaticResource MutedBrush}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}"/>
+                      <TextBlock Text="{Binding Detail}" Foreground="#525252" FontSize="11" Margin="0,6,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Foreground="{StaticResource MutedBrush}" FontSize="11"/>
+                        <Path x:Name="FolderResultMark" Style="{StaticResource ResultMark}" Margin="0,0,5,0"/>
+                        <TextBlock Text="{Binding Status}" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11"/>
+                      </DockPanel>
+                      <ProgressBar x:Name="FolderBar" Maximum="{Binding Total}" Value="{Binding Done, Mode=OneWay}" Margin="0,5,0,0" AutomationProperties.Name="{Binding Name}"/>
+                      <TextBlock Text="{Binding CurrentFile}" ToolTip="{Binding CurrentFile}" TextTrimming="CharacterEllipsis" FontSize="10" Foreground="{StaticResource MutedBrush}"/>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding Status}" Value="Готово">
+                    <Setter TargetName="FolderResultMark" Property="Tag" Value="Success"/>
+                    <Setter TargetName="FolderBar" Property="Foreground" Value="{StaticResource SuccessBrush}"/>
+                  </DataTrigger>
+                  <DataTrigger Binding="{Binding Status}" Value="Есть ошибки">
+                    <Setter TargetName="FolderResultMark" Property="Tag" Value="Error"/>
+                    <Setter TargetName="FolderBar" Property="Foreground" Value="#B91C1C"/>
+                  </DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+        </Grid>
       </Grid>
     </Grid>
   </Border>

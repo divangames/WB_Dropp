@@ -55,21 +55,27 @@ public sealed class ImageClassifier
                 borderPixels.Add((r, g, b, r + g + b));
             }
 
-        // The product can cover most of the border in a close-up. Using the
-        // median of every border pixel would then mistake a dark shoe for the
-        // background. Studio backgrounds are the lightest border region, so
-        // estimate their colour from the brightest 20% of border pixels.
+        // A low-contrast rim is usually the backdrop, including its soft shadows.
+        // On a high-contrast rim the product may fill several edges; sample the lightest fifth there.
         borderPixels.Sort((left, right) => left.Brightness.CompareTo(right.Brightness));
-        var brightestStart = (int)(borderPixels.Count * 0.80);
-        var borderR = borderPixels.Skip(brightestStart).Select(pixel => pixel.R).Order().ToList();
-        var borderG = borderPixels.Skip(brightestStart).Select(pixel => pixel.G).Order().ToList();
-        var borderB = borderPixels.Skip(brightestStart).Select(pixel => pixel.B).Order().ToList();
+        var dim = borderPixels[borderPixels.Count / 10].Brightness;
+        var bright = borderPixels[borderPixels.Count * 9 / 10].Brightness;
+        const int backdropLuminanceRange = 32;
+        var smoothBackdrop = bright - dim <= 3 * backdropLuminanceRange;
+        var backgroundStart = smoothBackdrop ? 0 : borderPixels.Count * 4 / 5;
+        var backgroundPixels = borderPixels.Skip(backgroundStart).ToArray();
+        var borderR = backgroundPixels.Select(pixel => pixel.R).Order().ToList();
+        var borderG = backgroundPixels.Select(pixel => pixel.G).Order().ToList();
+        var borderB = backgroundPixels.Select(pixel => pixel.B).Order().ToList();
 
         var bgR = borderR[borderR.Count / 2];
         var bgG = borderG[borderG.Count / 2];
         var bgB = borderB[borderB.Count / 2];
         var backgroundLuminance = (bgR + bgG + bgB) / 3.0;
-        var darkThreshold = Math.Min(190, backgroundLuminance - 25);
+        const int shadowTolerance = 25;
+        var darkThreshold = Math.Min(190, backgroundLuminance - shadowTolerance);
+        // A neutral shadow shifts all three channels together on a smooth backdrop.
+        var colorDistanceThreshold = smoothBackdrop ? 3 * shadowTolerance * shadowTolerance : 35 * 35;
 
         var foreground = new bool[SampleWidth * SampleHeight];
         var foregroundCount = 0;
@@ -86,7 +92,7 @@ public sealed class ImageClassifier
                 var db = b - bgB;
                 var distanceSquared = dr * dr + dg * dg + db * db;
                 var luminance = (r + g + b) / 3.0;
-                var isForeground = distanceSquared > 35 * 35 || luminance < darkThreshold;
+                var isForeground = distanceSquared > colorDistanceThreshold || luminance < darkThreshold;
                 foreground[y * SampleWidth + x] = isForeground;
                 if (isForeground) foregroundCount++;
             }

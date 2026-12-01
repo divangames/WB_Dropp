@@ -26,7 +26,8 @@ public sealed class ReportService
         var items = entries.ToList();
         var ready = items.Count(item => item.Status is "Готово" or "Скачано");
         var partial = items.Count(item => item.Status == "Частично готово");
-        var skipped = items.Count(item => item.Status is "Пропущено" or "Ошибка" or "Остановлено" or "Не выбрано");
+        var skipped = items.Count(item => item.Status is "Пропущено" or "Ошибка");
+        var inactive = items.Count(item => item.Status is "Остановлено" or "Не выбрано");
         var completedArticles = ready + partial;
         var inputPhotos = items.Sum(item => item.InputImages);
         var downloadedPhotos = items.Sum(item => item.DownloadedImages);
@@ -45,8 +46,9 @@ public sealed class ReportService
             .AppendLine($"   Всего артикулов / папок: {items.Count}")
             .AppendLine($"   ✅ Сделано артикулов / папок: {completedArticles}")
             .AppendLine($"   ✅ Полностью готово: {ready}")
-            .AppendLine($"   ⚠️ Частично готово: {partial}")
-            .AppendLine($"   ❌ Пропущено / не выбрано / ошибок: {skipped}")
+            .AppendLine($"   {(partial > 0 ? "❌" : "✅")} Частично готово: {partial}")
+            .AppendLine($"   {(skipped > 0 ? "❌" : "✅")} Пропущено / ошибок: {skipped}")
+            .AppendLine($"   Остановлено / не выбрано: {inactive}")
             .AppendLine($"   🖼️ Всего входных фотографий: {inputPhotos}")
             .AppendLine($"   ⬇️ Скачано фотографий: {downloadedPhotos}")
             .AppendLine($"   🖼️ Обработано фотографий: {processedPhotos}")
@@ -59,7 +61,7 @@ public sealed class ReportService
             {
                 "Готово" => "✅",
                 "Скачано" => "✅",
-                "Частично готово" => "⚠️",
+                "Частично готово" => "❌",
                 "Ожидает обработки" => "⏳",
                 "Остановлено" => "⏹️",
                 "Не выбрано" => "◻️",
@@ -76,6 +78,8 @@ public sealed class ReportService
 
             if (item.Source.Contains("Сайт", StringComparison.OrdinalIgnoreCase))
                 builder.AppendLine($"   ⬇️ Загрузка: {item.DownloadStatus}; скачано {item.DownloadedImages}/{item.CatalogImages}; ошибок {item.DownloadErrors}");
+            if (item.RequestedVideos > 0)
+                builder.AppendLine($"   {(item.DownloadedVideos + item.ExistingVideos == item.RequestedVideos ? "✅" : "❌")} Видео: скачано {item.DownloadedVideos}, уже в папке {item.ExistingVideos}, запрошено {item.RequestedVideos}");
 
             if (runSummary?.DownloadOnly == true)
             {

@@ -7,9 +7,14 @@ public sealed class ProcessingReportEntry
     public string ProductName { get; set; } = string.Empty;
     public string FolderPath { get; set; } = string.Empty;
     public string DownloadStatus { get; set; } = "Не требуется";
+    public int DownloadedVideos { get; set; }
+    public int ExistingVideos { get; set; }
+    public int RequestedVideos { get; set; }
     public int CatalogImages { get; set; }
     public int DownloadedImages { get; set; }
     public int DownloadErrors { get; set; }
+    public int ScanErrors { get; set; }
+    public bool HasInputErrors => DownloadErrors > 0 || DownloadedVideos + ExistingVideos < RequestedVideos || ScanErrors > 0;
     public int InputImages { get; set; }
     public int ReadyImages { get; set; }
     public int CloseUpImages { get; set; }
