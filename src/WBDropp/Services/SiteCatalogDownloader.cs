@@ -20,6 +20,9 @@ public sealed class SiteCatalogDownloader
     private const int VideoConcurrency = 4;
     private static readonly SemaphoreSlim VideoSlots = new(VideoConcurrency);
     private static readonly string[] VideoExtensions = [".mp4", ".mov", ".webm", ".m4v"];
+    internal static bool IsVideoFile(string path) =>
+        VideoExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
     private static readonly HttpClient Http = CreateHttpClient();
 
     internal sealed record Snapshot(DateTimeOffset CheckedAt, string? Tag, Dictionary<string, CatalogProduct> Products)
@@ -64,7 +67,7 @@ public sealed class SiteCatalogDownloader
             SiteDownloadResult result;
             if (!offers.TryGetValue(article, out var offer))
             {
-                result = new SiteDownloadResult { Article = article, FailureReason = "Артикул не найден в каталоге OutmaxShop." };
+                result = new SiteDownloadResult { Article = article, ArticleNotFound = true, FailureReason = "Артикул не найден в каталоге OutmaxShop." };
             }
             else
             {

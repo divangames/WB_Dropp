@@ -3,6 +3,7 @@ namespace WBDropp.Models;
 public sealed class ProcessingReportEntry
 {
     public string Source { get; set; } = "Папка";
+    public bool ArticleNotFound { get; set; }
     public string Article { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
     public string FolderPath { get; set; } = string.Empty;

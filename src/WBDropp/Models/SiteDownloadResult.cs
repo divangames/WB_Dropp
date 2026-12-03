@@ -1,6 +1,6 @@
 namespace WBDropp.Models;
 
-public sealed class SiteDownloadResult
+public sealed record SiteDownloadResult
 {
     public required string Article { get; init; }
     public string ProductName { get; init; } = string.Empty;
@@ -16,7 +16,10 @@ public sealed class SiteDownloadResult
     public IReadOnlyList<string> DownloadedPaths { get; init; } = [];
     public IReadOnlyList<string> Sizes { get; init; } = [];
     public IReadOnlyList<string> DownloadErrors { get; init; } = [];
-    public bool HasFolder => !string.IsNullOrWhiteSpace(FolderPath) && (DownloadedImageCount > 0 || DownloadedVideos > 0 || ExistingVideos > 0);
+    public bool ArticleNotFound { get; init; }
+    public bool FromLocalCatalog { get; init; }
+    public bool FolderCopied { get; init; }
+    public bool HasFolder => FolderCopied || !string.IsNullOrWhiteSpace(FolderPath) && (DownloadedImageCount > 0 || DownloadedVideos > 0 || ExistingVideos > 0);
 }
 
 public sealed record SiteDownloadProgress(

@@ -15,11 +15,6 @@ namespace WBDropp;
 
 public partial class MainWindow : Window
 {
-    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".jpg", ".jpeg", ".png", ".tif", ".tiff"
-    };
-
     private readonly ImageClassifier _classifier = new();
     private readonly DropletRunner _dropletRunner = new();
     private readonly SiteCatalogDownloader _siteDownloader = new();
@@ -34,13 +29,18 @@ public partial class MainWindow : Window
     private bool _isScanning;
     private bool _isProcessing;
     private bool _sourceModeInitialized;
-    private bool _lastSourceWasSite;
+    private RadioButton? _lastPackMode;
+    private string? _localCatalogPath;
     private bool _suppressSelectionEvents;
     private bool _isUpdateDownloading;
     private string? _outputPath;
-    private readonly DownloadFolderPreference _downloadFolder = new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WBDropp", "download-folder.txt"));
-    private string _downloadPath = DownloadFolderPreference.DefaultFolder;
+    private static readonly string SettingsDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WBDropp");
+    private static readonly string DefaultDownloadFolder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "WB Dropp");
+    private readonly FolderPreference _downloadFolder = new(Path.Combine(SettingsDirectory, "download-folder.txt"), DefaultDownloadFolder);
+    private readonly FolderPreference _catalogFolder = new(Path.Combine(SettingsDirectory, "catalog-folder.txt"));
+    private string _downloadPath = DefaultDownloadFolder;
     private string? _lastReportPath;
     private string? _activeActionText;
     private DownloadedAppUpdate? _downloadedUpdate;
@@ -50,6 +50,10 @@ public partial class MainWindow : Window
     public ObservableCollection<ProductPack> Packs { get; } = [];
     private bool IsVideosOnly => IsSiteMode && VideosOnlyCheckBox?.IsChecked == true;
     private bool IsSiteMode => SiteSourceMode.IsChecked == true;
+    private bool IsLocalMode => LocalSourceMode.IsChecked == true;
+    private bool UseCatalogFallback => IsSiteMode && FallbackCheckBox.IsChecked == true;
+    private bool IsArticleMode => IsSiteMode || IsLocalMode;
+    private string ArticleSource => IsLocalMode ? "Локальный каталог" : "Сайт OutmaxShop";
 
     private bool IsFinalMode => FinalSourceMode.IsChecked == true;
     private readonly ObservableCollection<string> _finalInputs = [];
@@ -62,9 +66,10 @@ public partial class MainWindow : Window
         VersionText.Text = _updateService.CurrentVersion.ToString(3);
         DataContext = this;
         Packs.CollectionChanged += Packs_CollectionChanged;
-        DisplayDownloadFolder(_downloadFolder.Load());
+        DisplayDownloadFolder(_downloadFolder.Load() ?? DefaultDownloadFolder);
+        if (_catalogFolder.Load(requireExistingFolder: false) is string savedCatalog) DisplayLocalCatalog(savedCatalog);
         _sourceModeInitialized = true;
-        _lastSourceWasSite = IsSiteMode;
+        _lastPackMode = FoldersSourceMode;
         ApplySourceMode(clearState: false);
         RefreshPhotoshopStatus();
         RefreshControls();
@@ -99,8 +104,8 @@ public partial class MainWindow : Window
         FinalPanel.Visibility = FinalResultPane.Visibility = IsFinalMode ? Visibility.Visible : Visibility.Collapsed;
         PacksPanel.Visibility = OptionsScroll.Visibility = IsFinalMode ? Visibility.Collapsed : Visibility.Visible;
         if (IsFinalMode) return;
-        var modeChanged = _lastSourceWasSite != IsSiteMode;
-        _lastSourceWasSite = IsSiteMode;
+        var modeChanged = _lastPackMode != sender;
+        _lastPackMode = (RadioButton)sender;
         ApplySourceMode(modeChanged);
         if (IsSiteMode)
         {
@@ -178,12 +183,31 @@ public partial class MainWindow : Window
             OpenReportButton.Visibility = Visibility.Collapsed;
         }
 
-        SitePanel.Visibility = IsSiteMode ? Visibility.Visible : Visibility.Collapsed;
-        DropZone.Visibility = IsSiteMode ? Visibility.Collapsed : Visibility.Visible;
-        AddFolderButton.Visibility = IsSiteMode ? Visibility.Collapsed : Visibility.Visible;
-        SourceTitleText.Text = IsSiteMode ? "Товары с сайта" : "Паки товаров";
-        DownloadOnlyCheckBox.Visibility = IsSiteMode ? Visibility.Visible : Visibility.Collapsed;
+        SitePanel.Visibility = IsArticleMode ? Visibility.Visible : Visibility.Collapsed;
+        DropZone.Visibility = IsArticleMode ? Visibility.Collapsed : Visibility.Visible;
+        AddFolderButton.Visibility = IsArticleMode ? Visibility.Collapsed : Visibility.Visible;
+        OnlineCatalogHeader.Visibility = IsSiteMode ? Visibility.Visible : Visibility.Collapsed;
+        FallbackCheckBox.Visibility = OnlineCatalogHeader.Visibility;
+        UpdateCatalogSelector();
+        IncludeVideosCheckBox.Visibility = VideosOnlyCheckBox.Visibility = OnlineCatalogHeader.Visibility;
+        SiteWorkflowHint.Text = IsLocalMode ? "Паки скопируются со всем содержимым. Затем можно выбрать паки для кадрирования."
+            : "Сначала скачайте паки, затем отметьте нужные для Photoshop.";
+        DestinationLabel.Text = IsLocalMode ? "КУДА КОПИРОВАТЬ" : "ПАПКА ЗАГРУЗКИ";
+        SourceTitleText.Text = IsLocalMode ? "Товары из каталога" : IsSiteMode ? "Товары с сайта" : "Паки товаров";
+        DownloadOnlyCheckBox.Visibility = IsArticleMode ? Visibility.Visible : Visibility.Collapsed;
         UpdateDownloadOnlyPresentation();
+        RefreshControls();
+    }
+
+    private void UpdateCatalogSelector()
+    {
+        LocalCatalogHeader.Visibility = IsLocalMode || UseCatalogFallback ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void FallbackChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_sourceModeInitialized) return;
+        UpdateCatalogSelector();
         RefreshControls();
     }
 
@@ -197,7 +221,7 @@ public partial class MainWindow : Window
     private void UpdateDownloadOnlyPresentation()
     {
         if (ResultOptionsPanel is null) return;
-        var downloadOnly = IsVideosOnly || (IsSiteMode && DownloadOnlyCheckBox.IsChecked == true);
+        var downloadOnly = IsVideosOnly || (IsArticleMode && DownloadOnlyCheckBox.IsChecked == true);
         DownloadHintText.Text = IsVideosOnly ? "Ролики сохранятся в папки артикулов. Если есть папка с суффиксом _legacy, ролик попадёт в неё."
             : "Фотографии сохранятся по артикулам без запуска Photoshop и изменения файлов.";
         PhotoshopHint.Visibility = SiteWorkflowHint.Visibility = IsVideosOnly ? Visibility.Collapsed : Visibility.Visible;
@@ -429,18 +453,39 @@ public partial class MainWindow : Window
 
     private void EnsureDownloadFolderAvailable()
     {
-        if (string.Equals(_downloadPath, DownloadFolderPreference.DefaultFolder, StringComparison.OrdinalIgnoreCase)
+        if (string.Equals(_downloadPath, DefaultDownloadFolder, StringComparison.OrdinalIgnoreCase)
             || Directory.Exists(_downloadPath)) return;
-        DisplayDownloadFolder(DownloadFolderPreference.DefaultFolder);
+        DisplayDownloadFolder(DefaultDownloadFolder);
         _downloadFolder.Save(_downloadPath);
+    }
+
+    private void ChooseCatalog_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "Каталог с папками артикулов", InitialDirectory = Directory.Exists(_localCatalogPath) ? _localCatalogPath : null };
+        if (dialog.ShowDialog(this) == true) SetLocalCatalog(dialog.FolderName);
+    }
+
+    private void SetLocalCatalog(string path)
+    {
+        DisplayLocalCatalog(path);
+        if (!_catalogFolder.Save(path))
+            ShowNotice("Папка выбрана для текущего запуска. Не удалось сохранить путь на следующий раз.", false);
+        RefreshControls();
+    }
+
+    private void DisplayLocalCatalog(string path)
+    {
+        _localCatalogPath = path;
+        LocalPathText.Text = path;
+        LocalPathText.ToolTip = path;
     }
 
     private void ChooseDownload_Click(object sender, RoutedEventArgs e)
     {
-        EnsureDownloadFolderAvailable();
+        if (IsSiteMode) EnsureDownloadFolderAvailable();
         var dialog = new OpenFolderDialog
         {
-            Title = "Папка для скачанных фотографий",
+            Title = IsLocalMode ? "Куда скопировать папки артикулов" : "Папка для скачанных фотографий",
             Multiselect = false,
             InitialDirectory = Directory.Exists(_downloadPath) ? _downloadPath : null
         };
@@ -471,9 +516,11 @@ public partial class MainWindow : Window
             QueueFinalInputs(dropped);
             return;
         }
-        if (IsSiteMode)
+        if (IsArticleMode)
         {
-            ImportArticleFiles(dropped.Where(File.Exists));
+            if (Packs.Count > 0) return;
+            if (IsLocalMode && dropped.FirstOrDefault(Directory.Exists) is string directory) SetLocalCatalog(directory);
+            if (dropped.Any(File.Exists)) ImportArticleFiles(dropped.Where(File.Exists));
             return;
         }
 
@@ -491,10 +538,10 @@ public partial class MainWindow : Window
         {
             e.Effects = DragDropEffects.None;
         }
-        else if (IsSiteMode)
+        else if (IsArticleMode)
         {
             var files = (string[]?)e.Data.GetData(DataFormats.FileDrop) ?? [];
-            e.Effects = files.Any(path => File.Exists(path) && ArticleParser.IsSupportedFile(path))
+            e.Effects = Packs.Count == 0 && files.Any(path => ArticleParser.IsSupportedFile(path) || (IsLocalMode && Directory.Exists(path)))
                 ? DragDropEffects.Copy
                 : DragDropEffects.None;
         }
@@ -510,7 +557,7 @@ public partial class MainWindow : Window
 
     private void SetDropZoneActive(bool active)
     {
-        if (IsSiteMode) return;
+        if (IsArticleMode) return;
         var zone = IsFinalMode ? FinalDropZone : DropZone;
         zone.BorderBrush = BrushFrom(active ? "#EA580C" : "#D6D3D1");
         zone.Background = BrushFrom(active ? "#FFF7ED" : "#FBFBFA");
@@ -589,7 +636,7 @@ public partial class MainWindow : Window
     private ScanResult ScanFolder(string root, CancellationToken cancellationToken)
     {
         var files = Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
-            .Where(path => ImageExtensions.Contains(Path.GetExtension(path)));
+            .Where(path => ImageClassifier.IsImageFile(path));
         return ScanFiles(root, files, cancellationToken);
     }
 
@@ -642,7 +689,7 @@ public partial class MainWindow : Window
             FolderPath = pack.SourcePath,
             DownloadStatus = site is null
                 ? "Не требуется"
-                : site.DownloadErrors.Count == 0 ? "✅ Скачано полностью" : "❌ Скачано частично",
+                : site.FolderCopied ? "Скопировано" : site.DownloadErrors.Count == 0 ? "✅ Скачано полностью" : "❌ Скачано частично",
             CatalogImages = site?.CatalogImageCount ?? 0,
             DownloadedImages = site?.DownloadedImageCount ?? 0,
             DownloadedVideos = site?.DownloadedVideos ?? 0,
@@ -669,23 +716,24 @@ public partial class MainWindow : Window
         if (pack.HasError) pack.Status = "Есть ошибки загрузки или чтения";
     }
 
-    private void RegisterSkippedSiteResult(SiteDownloadResult result)
+    private void RegisterMediaResult(SiteDownloadResult result)
     {
         _reportEntries.Add(new ProcessingReportEntry
         {
-            Source = "Сайт OutmaxShop",
+            Source = result.FromLocalCatalog ? "Локальный каталог" : ArticleSource,
+            ArticleNotFound = result.ArticleNotFound,
             Article = result.Article,
             ProductName = result.ProductName,
             FolderPath = result.FolderPath ?? "Папка не создана",
-            DownloadStatus = "❌ Не скачано",
+            DownloadStatus = IsVideosOnly ? "Только видео" : result.FromLocalCatalog ? "Не скопировано" : "❌ Не скачано",
             CatalogImages = result.CatalogImageCount,
             DownloadedImages = result.DownloadedImageCount,
             DownloadedVideos = result.DownloadedVideos,
             ExistingVideos = result.ExistingVideos,
             RequestedVideos = result.RequestedVideos,
             DownloadErrors = result.FailedImageCount,
-            Status = "Пропущено",
-            Reason = result.FailureReason ?? "Неизвестная ошибка загрузки.",
+            Status = !result.HasFolder ? "Пропущено" : result.FailureReason != null ? "Частично готово" : result.FolderCopied ? "Скопировано" : "Скачано",
+            Reason = result.FailureReason ?? string.Empty,
             Formats = "Нет изображений"
         });
     }
@@ -716,7 +764,7 @@ public partial class MainWindow : Window
     {
         if (_isProcessing) return;
         Packs.Clear();
-        if (IsSiteMode) ArticlesInput.Clear();
+        if (IsArticleMode) ArticlesInput.Clear();
         _reportEntries.Clear();
         _reportsByPackPath.Clear();
         _lastReportPath = null;
@@ -752,17 +800,23 @@ public partial class MainWindow : Window
 
         if (IsSiteMode) EnsureDownloadFolderAvailable();
         var downloadRoot = _downloadPath;
-        var isSiteDownloadStage = IsSiteMode && Packs.Count == 0;
+        var isImportStage = IsArticleMode && Packs.Count == 0;
         var catalog = _catalog;
-        if (isSiteDownloadStage && catalog is null) return;
-        var articles = isSiteDownloadStage ? ArticleParser.Parse(ArticlesInput.Text) : [];
-        if (isSiteDownloadStage && articles.Count == 0)
+        var localCatalog = _localCatalogPath;
+        if (isImportStage && IsSiteMode && catalog is null) return;
+        if (isImportStage && (IsLocalMode || UseCatalogFallback) && localCatalog is null)
+        {
+            ShowNotice("Выберите каталог для поиска артикулов.", false);
+            return;
+        }
+        var articles = isImportStage ? ArticleParser.Parse(ArticlesInput.Text) : [];
+        if (isImportStage && articles.Count == 0)
         {
             ShowNotice("Введите хотя бы один артикул или импортируйте список.", false);
             return;
         }
 
-        if (!isSiteDownloadStage)
+        if (!isImportStage)
         {
             try
             {
@@ -783,7 +837,7 @@ public partial class MainWindow : Window
         OpenReportButton.Visibility = Visibility.Collapsed;
         OverallProgress.Visibility = Visibility.Visible;
         OverallProgress.Value = 0;
-        _activeActionText = IsVideosOnly ? "Загружаем видео…" : isSiteDownloadStage ? "Загружаем фотографии…" : "Готовим Photoshop…";
+        _activeActionText = IsVideosOnly ? "Загружаем видео…" : isImportStage ? (IsLocalMode ? "Ищем папки артикулов…" : "Загружаем фотографии…") : "Готовим Photoshop…";
         RefreshControls();
 
         var completed = 0;
@@ -793,51 +847,74 @@ public partial class MainWindow : Window
         _sessionStartedAt ??= DateTime.Now;
         var operationTimer = Stopwatch.StartNew();
         var runFinalized = false;
-        var downloadOnly = isSiteDownloadStage && DownloadOnlyCheckBox.IsChecked == true;
+        var downloadOnly = isImportStage && DownloadOnlyCheckBox.IsChecked == true;
 
         try
         {
-            if (isSiteDownloadStage)
+            if (isImportStage)
             {
                 Packs.Clear();
                 _reportEntries.Clear();
                 _reportsByPackPath.Clear();
 
+                bool copying = IsLocalMode;
                 var progress = new Progress<SiteDownloadProgress>(value =>
                 {
                     _activeActionText = value.TotalArticles == 0
                         ? "Загружаем каталог…"
-                        : $"Скачиваем · {value.CompletedArticles}/{value.TotalArticles}";
+                        : $"{(copying ? "Копируем" : "Скачиваем")} · {value.CompletedArticles}/{value.TotalArticles}";
                     OverallProgress.Value = value.TotalArticles == 0
                         ? 0
                         : value.CompletedArticles * 100.0 / value.TotalArticles;
                     RefreshControls();
                 });
 
-                bool includeVideos = IncludeVideosCheckBox.IsChecked == true;
+                bool includeVideos = IsSiteMode && IncludeVideosCheckBox.IsChecked == true;
                 var media = IsVideosOnly ? MediaSelection.Videos :
                     includeVideos ? MediaSelection.PhotosAndVideos : MediaSelection.Photos;
-                var results = await SiteCatalogDownloader.DownloadAsync(articles, downloadRoot, progress, cancellationToken, catalog!, media);
+                var results = IsLocalMode
+                    ? await Task.Run(() => LocalCatalogImporter.Copy(articles, localCatalog!, downloadRoot, progress, cancellationToken), cancellationToken)
+                    : await SiteCatalogDownloader.DownloadAsync(articles, downloadRoot, progress, cancellationToken, catalog!, media);
+                var fallbackRan = UseCatalogFallback && results.Any(result => result.ArticleNotFound);
+                if (fallbackRan)
+                {
+                    copying = true;
+                    OverallProgress.Value = 0;
+                    _activeActionText = "Ищем ненайденные артикулы в каталоге…";
+                    RefreshControls();
+                    var online = results;
+                    var videosOnly = IsVideosOnly;
+                    results = await Task.Run(() => LocalCatalogImporter.ResolveMissing(
+                        online, localCatalog!, downloadRoot, progress, cancellationToken, videosOnly), cancellationToken);
+                }
+                var onlineResults = results.Where(result => !result.FromLocalCatalog).ToList();
+                var copiedPacks = results.Count(result => result.FolderCopied);
+                var localSummary = fallbackRan ? $" Из каталога скопировано паков: {copiedPacks}." : string.Empty;
                 string[] resultFolders = results.Any(result => result.HasFolder) ? [downloadRoot] : [];
                 if (IsVideosOnly)
                 {
                     var videoIssues = results.Where(r => r.FailureReason != null)
                         .Select(r => $"{r.Article}: {r.FailureReason}").ToList();
-                    var summary = $"Скачано видео: {results.Sum(r => r.DownloadedVideos)}. Уже в папке: {results.Sum(r => r.ExistingVideos)}. Папок с видео: {results.Count(r => r.HasFolder)}.";
+                    var summary = $"Скачано видео: {onlineResults.Sum(r => r.DownloadedVideos)}. Уже в папке: {results.Sum(r => r.ExistingVideos)}. Папок с видео: {results.Count(r => r.HasFolder)}." + localSummary;
                     if (videoIssues.Count > 0) summary += "\n" + string.Join("\n", videoIssues);
                     OverallProgress.Value = 100;
-                    ShowNotice(summary, videoIssues.Count == 0, folders: resultFolders);
+                    if (fallbackRan || results.Any(result => result.ArticleNotFound))
+                    {
+                        foreach (var result in results) RegisterMediaResult(result);
+                        _lastReportPath = SaveReport(reportDirectory, true, operationTimer.Elapsed).TextPath;
+                    }
+                    ShowNotice(summary, videoIssues.Count == 0, showReport: _lastReportPath != null, folders: resultFolders);
                     runFinalized = true;
                     return;
                 }
                 var videoSummary = includeVideos
-                    ? $" Видео скачано: {results.Sum(r => r.DownloadedVideos)}, уже в папке: {results.Sum(r => r.ExistingVideos)} из {results.Sum(r => r.RequestedVideos)}." : string.Empty;
+                    ? $" Видео скачано: {onlineResults.Sum(r => r.DownloadedVideos)}, уже в папке: {results.Sum(r => r.ExistingVideos)} из {onlineResults.Sum(r => r.RequestedVideos)}." : string.Empty;
                 foreach (var result in results)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!result.HasFolder)
                     {
-                        RegisterSkippedSiteResult(result);
+                        RegisterMediaResult(result);
                         continue;
                     }
 
@@ -848,7 +925,7 @@ public partial class MainWindow : Window
                         cancellationToken);
                     pack.Photos.AddRange(scan.Photos);
                     pack.NotifyScanComplete();
-                    RegisterPackReport(pack, "Сайт OutmaxShop", result, scan.Errors);
+                    RegisterPackReport(pack, result.FromLocalCatalog ? "Локальный каталог" : ArticleSource, result, scan.Errors);
                 }
 
                 _accumulatedWorkDuration += operationTimer.Elapsed;
@@ -864,7 +941,7 @@ public partial class MainWindow : Window
                     var skipped = _reportEntries.Count(entry => entry.Status is "Пропущено" or "Ошибка");
                     var partial = _reportEntries.Count(entry => entry.Status == "Частично готово");
                     ShowNotice(
-                        $"Выгрузка завершена: артикулов {Packs.Count}, фотографий {Packs.Sum(pack => pack.TotalCount)}." + videoSummary +
+                        $"Выгрузка завершена: артикулов {Packs.Count}, фотографий {Packs.Sum(pack => pack.TotalCount)}." + localSummary + videoSummary +
                         (skipped > 0 ? $" Пропущено: {skipped}." : string.Empty) +
                         (partial > 0 ? $" С ошибками: {partial}." : string.Empty) +
                         "\n📝 Отчёт для менеджера готов.",
@@ -883,10 +960,12 @@ public partial class MainWindow : Window
                 }
 
                 var downloadIssues = results.Count(result => !result.HasFolder || result.FailureReason != null || _reportsByPackPath.GetValueOrDefault(result.FolderPath!)?.ScanErrors > 0);
+                if (downloadIssues > 0 || fallbackRan)
+                    _lastReportPath = SaveReport(reportDirectory, false, _accumulatedWorkDuration).TextPath;
                 ShowNotice(
-                    $"Скачано паков: {Packs.Count}. Отметьте нужные галочками и запустите кадрирование." + videoSummary +
+                    $"{(IsLocalMode ? "Скопировано" : "Скачано")} паков: {(IsLocalMode ? copiedPacks : onlineResults.Count(item => item.HasFolder))}." + localSummary + " Отметьте нужные галочками и запустите кадрирование." + videoSummary +
                     (downloadIssues > 0 ? $" Артикулов с ошибками: {downloadIssues}." : string.Empty),
-                    downloadIssues == 0, folders: resultFolders);
+                    downloadIssues == 0, showReport: _lastReportPath != null, folders: resultFolders);
                 return;
             }
 
@@ -922,7 +1001,7 @@ public partial class MainWindow : Window
             var reports = SaveReport(reportDirectory, downloadOnly, workDuration);
             _lastReportPath = reports.TextPath;
             runFinalized = true;
-            ShowNotice($"Остановлено. Успешно обработано {completed} фото.\n📝 Отчёт сохранён.", null, showReport: true, folders: isSiteDownloadStage ? [downloadRoot] : null);
+            ShowNotice($"Остановлено. Успешно обработано {completed} фото.\n📝 Отчёт сохранён.", null, showReport: true, folders: isImportStage ? [downloadRoot] : null);
         }
         catch (Exception ex)
         {
@@ -937,7 +1016,7 @@ public partial class MainWindow : Window
             {
                 _reportEntries.Add(new ProcessingReportEntry
                 {
-                    Source = IsSiteMode ? "Сайт OutmaxShop" : "Папки",
+                    Source = IsArticleMode ? ArticleSource : "Папки",
                     Status = "Ошибка",
                     Reason = ex.Message
                 });
@@ -971,13 +1050,14 @@ public partial class MainWindow : Window
     {
         foreach (var pack in Packs)
         {
-            pack.Status = $"Скачано · {pack.TotalCount} фото";
+            if (!_reportsByPackPath.TryGetValue(pack.SourcePath, out var report)) continue;
+            var status = report.Source == "Локальный каталог" ? "Скопировано" : "Скачано";
+            pack.Status = $"{status} · {pack.TotalCount} фото";
             pack.Progress = 100;
             pack.IsComplete = true;
-            if (!_reportsByPackPath.TryGetValue(pack.SourcePath, out var report)) continue;
             pack.HasError = report.HasInputErrors;
             if (pack.HasError) pack.Status = "Выгрузка с ошибками";
-            report.Status = pack.HasError ? "Частично готово" : "Скачано";
+            report.Status = pack.HasError ? "Частично готово" : status;
             report.ProcessedImages = 0;
             report.ProcessingErrors = 0;
             if (!pack.HasError) report.Reason = string.Empty;
@@ -1126,9 +1206,10 @@ public partial class MainWindow : Window
 
     private string GetReportDirectory()
     {
+        if (IsArticleMode && Packs.Count == 0) return Path.Combine(_downloadPath, "Отчёты WB Dropp");
         if (FolderMode.IsChecked == true && !string.IsNullOrWhiteSpace(_outputPath))
             return Path.Combine(_outputPath, "Отчёты WB Dropp");
-        if (IsSiteMode) return Path.Combine(_downloadPath, "Отчёты WB Dropp");
+        if (IsArticleMode) return Path.Combine(_downloadPath, "Отчёты WB Dropp");
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "WB Dropp", "Отчёты");
     }
 
@@ -1206,6 +1287,19 @@ public partial class MainWindow : Window
         }
     }
 
+    private void CopyMissing_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(string.Join(Environment.NewLine, ReportService.MissingArticles(_reportEntries)));
+            CopyMissingButton.Content = "Список скопирован";
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            MessageBox.Show(this, "Буфер обмена занят. Повторите копирование или откройте отчёт.");
+        }
+    }
+
     private void OpenReport_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_lastReportPath) || !File.Exists(_lastReportPath)) return;
@@ -1214,6 +1308,9 @@ public partial class MainWindow : Window
 
     private void ShowNotice(string message, bool? success, bool showReport = false, IEnumerable<string>? folders = null)
     {
+        var missing = ReportService.MissingArticles(_reportEntries);
+        CopyMissingButton.Visibility = showReport && missing.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CopyMissingButton.Content = $"Скопировать ненайденные · {missing.Length}";
         SetResultFolders(OpenRunFolder, folders);
         RunNoticeText.Text = message;
         RunNoticeMark.Tag = success switch { true => "Success", false => "Error", null => null };
@@ -1238,13 +1335,13 @@ public partial class MainWindow : Window
         var selectedReady = selectedPacks.Sum(pack => pack.ReadyCount);
         var closeUps = selectedPacks.Sum(pack => pack.CloseUpCount);
         var unsupported = selectedPacks.Sum(pack => pack.UnsupportedCount);
-        var articles = IsSiteMode ? ArticleParser.Parse(ArticlesInput.Text).Count : 0;
-        var siteDownloadStage = IsSiteMode && Packs.Count == 0;
-        var downloadOnly = siteDownloadStage && DownloadOnlyCheckBox.IsChecked == true;
-        var completedDownloadOnly = IsSiteMode && Packs.Count > 0 && DownloadOnlyCheckBox.IsChecked == true;
+        var articles = IsArticleMode ? ArticleParser.Parse(ArticlesInput.Text).Count : 0;
+        var importStage = IsArticleMode && Packs.Count == 0;
+        var downloadOnly = importStage && DownloadOnlyCheckBox.IsChecked == true;
+        var completedDownloadOnly = IsArticleMode && Packs.Count > 0 && DownloadOnlyCheckBox.IsChecked == true;
 
         EmptyState.Visibility = Packs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ClearButton.IsEnabled = (Packs.Count > 0 || (IsSiteMode && articles > 0)) && !_isProcessing && !_isScanning;
+        ClearButton.IsEnabled = (Packs.Count > 0 || (IsArticleMode && articles > 0)) && !_isProcessing && !_isScanning;
         AddFolderButton.IsEnabled = !_isProcessing && !_isScanning;
         ArticlesInput.IsEnabled = !_isProcessing && Packs.Count == 0;
         VideosOnlyCheckBox.IsEnabled = !_isProcessing && Packs.Count == 0;
@@ -1253,7 +1350,8 @@ public partial class MainWindow : Window
         SitePanel.IsEnabled = !_isProcessing;
         FoldersSourceMode.IsEnabled = !_isProcessing && !_isScanning;
         FinalSourceMode.IsEnabled = !_isProcessing && !_isScanning;
-        SiteSourceMode.IsEnabled = !_isProcessing && !_isScanning;
+        FallbackCheckBox.IsEnabled = LocalCatalogHeader.IsEnabled = !_isProcessing && Packs.Count == 0;
+        LocalSourceMode.IsEnabled = SiteSourceMode.IsEnabled = !_isProcessing && !_isScanning;
         ReplaceMode.IsEnabled = !_isProcessing;
         FolderMode.IsEnabled = !_isProcessing;
         OutputFolderPanel.IsEnabled = !_isProcessing;
@@ -1266,27 +1364,29 @@ public partial class MainWindow : Window
         _suppressSelectionEvents = false;
         UpdateButton.IsEnabled = _downloadedUpdate is not null && !_isProcessing && !_isScanning && !_isUpdateDownloading;
 
-        var hasSource = completedDownloadOnly ? false : siteDownloadStage ? articles > 0 && _catalog != null : selectedReady > 0;
-        var outputReady = siteDownloadStage || FolderMode.IsChecked != true || !string.IsNullOrWhiteSpace(_outputPath);
+        var catalogReady = (!IsSiteMode || _catalog != null) &&
+            (!(IsLocalMode || UseCatalogFallback) || _localCatalogPath != null);
+        var hasSource = !completedDownloadOnly && (importStage ? articles > 0 && catalogReady : selectedReady > 0);
+        var outputReady = importStage || FolderMode.IsChecked != true || !string.IsNullOrWhiteSpace(_outputPath);
         StartButton.IsEnabled = hasSource && !_isScanning && !_isProcessing &&
                                 outputReady;
         CancelButton.Visibility = _isProcessing ? Visibility.Visible : Visibility.Collapsed;
         CancelButton.IsEnabled = _isProcessing;
-        if (_isProcessing) CancelButton.Content = IsVideosOnly ? "Остановить загрузку" : "Остановить после текущего фото";
+        if (_isProcessing) CancelButton.Content = IsLocalMode && importStage ? "Остановить копирование" : IsVideosOnly ? "Остановить загрузку" : "Остановить после текущего фото";
 
         StartButton.Content = _isProcessing
             ? _activeActionText ?? "Выполняется…"
             : _isScanning
                 ? "Анализируем фотографии…"
-                : siteDownloadStage
+                : importStage
                     ? articles > 0
-                        ? IsVideosOnly ? $"Скачать видео · {articles}" : downloadOnly ? $"Выгрузить · {articles}" : $"Скачать паки · {articles}"
+                        ? IsLocalMode ? $"Скопировать паки · {articles}" : IsVideosOnly ? $"Скачать видео · {articles}" : downloadOnly ? $"Выгрузить · {articles}" : $"Скачать паки · {articles}"
                         : "Введите артикулы"
                     : completedDownloadOnly
                         ? "Выгрузка завершена"
                         : selectedReady > 0 ? $"Обработать {selectedReady} фото" : "Выберите паки";
 
-        SummaryText.Text = IsSiteMode
+        SummaryText.Text = IsArticleMode
             ? Packs.Count == 0
                 ? articles == 0 ? "Введите или импортируйте артикулы" : $"Артикулов в очереди: {articles}"
                 : $"Выбрано: {selectedPacks.Count}/{Packs.Count}   •   к обработке: {selectedReady}   •   крупняк: {closeUps}" +

@@ -6,6 +6,13 @@ namespace WBDropp.Services;
 
 public sealed class ImageClassifier
 {
+    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".tif", ".tiff"
+    };
+
+    public static bool IsImageFile(string path) => ImageExtensions.Contains(Path.GetExtension(path));
+
     private const int SampleWidth = 200;
     private const int SampleHeight = 150;
     private const int EdgeBand = 5;

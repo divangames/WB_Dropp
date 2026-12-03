@@ -26,6 +26,9 @@ if (selectionPack.IsSelected) errors.Add("SELECTION: pack could not be deselecte
 if (!UpdateService.TryParseVersion("v1.2.3", out var parsedVersion) || parsedVersion != new Version(1, 2, 3))
     errors.Add("UPDATE: GitHub tag version parsing failed.");
 
+CheckLocalCatalog(errors);
+CheckCatalogFallback(errors);
+
 var buttonErrors = new List<string>();
 var captureUi = args.Contains("--ui-snapshot", StringComparer.OrdinalIgnoreCase);
 var buttonTestThread = new Thread(() => CheckPrimaryButtonContrast(buttonErrors, captureUi));
@@ -114,7 +117,7 @@ if (args.Contains("--site-smoke", StringComparer.OrdinalIgnoreCase))
     var missing = results.Single(result => result.Article == "999999999");
     if (!found.HasFolder || found.DownloadedImageCount == 0)
         errors.Add("SITE 47528: images were not downloaded.");
-    if (missing.HasFolder || string.IsNullOrWhiteSpace(missing.FailureReason))
+    if (missing.HasFolder || !missing.ArticleNotFound || string.IsNullOrWhiteSpace(missing.FailureReason))
         errors.Add("SITE missing article: skip reason was not returned.");
 
     var report = new ReportService().Save(
@@ -135,6 +138,7 @@ if (args.Contains("--site-smoke", StringComparer.OrdinalIgnoreCase))
             {
                 Source = "Сайт OutmaxShop",
                 Article = missing.Article,
+                ArticleNotFound = missing.ArticleNotFound,
                 FolderPath = "Папка не создана",
                 DownloadStatus = "❌ Не скачано",
                 Status = "Пропущено",
@@ -183,6 +187,100 @@ if (errors.Count > 0)
 }
 return errors.Count == 0 ? 0 : 1;
 
+static void CheckLocalCatalog(List<string> errors)
+{
+    var root = Directory.CreateTempSubdirectory("wb-local-smoke-").FullName;
+    try
+    {
+        var source = Path.Combine(root, "Архив");
+        var preferencePath = Path.Combine(root, "settings", "catalog-folder.txt");
+        var preference = new FolderPreference(preferencePath);
+        if (!preference.Save(source) || new FolderPreference(preferencePath).Load(requireExistingFolder: false) != source)
+            errors.Add("LOCAL: restarting must preserve the selected path even when the catalog is unavailable.");
+        var replacement = Path.Combine(root, "Другой каталог");
+        if (!preference.Save(replacement) || new FolderPreference(preferencePath).Load(requireExistingFolder: false) != replacement)
+            errors.Add("LOCAL: a new selection must replace the saved path.");
+        var nested = Directory.CreateDirectory(Path.Combine(source, "Обувь", "00123_legacy", "Ракурсы")).FullName;
+        File.WriteAllText(Path.Combine(nested, "original.jpg"), "photo");
+        File.WriteAllText(Path.Combine(nested, "details.txt"), "details");
+        Directory.CreateDirectory(Path.Combine(source, "1234"));
+        Directory.CreateDirectory(Path.Combine(source, "a", "456"));
+        Directory.CreateDirectory(Path.Combine(source, "b", "456"));
+        var output = Directory.CreateDirectory(Path.Combine(source, "Копии")).FullName;
+        Directory.CreateDirectory(Path.Combine(output, "789"));
+        var results = LocalCatalogImporter.Copy(["123", "12", "456", "789"], source, output, null, default);
+        var copied = results.Single(result => result.Article == "123");
+        var target = Path.Combine(output, "00123_legacy", "Ракурсы");
+        if (!copied.HasFolder || !copied.DownloadedPaths.SequenceEqual([Path.Combine(target, "original.jpg")]) ||
+            File.ReadAllText(Path.Combine(target, "details.txt")) != "details")
+            errors.Add("LOCAL: nested pack contents or image paths are incorrect.");
+        var ambiguous = results.Single(result => result.Article == "456");
+        if (ambiguous.ArticleNotFound || ambiguous.HasFolder || ambiguous.FailureReason == null)
+            errors.Add("LOCAL: ambiguous matches must have their own failure reason.");
+        File.WriteAllText(Path.Combine(target, "original.jpg"), "existing copy");
+        var retry = LocalCatalogImporter.Copy(["123"], source, output, null, default).Single();
+        if (retry.HasFolder || retry.ArticleNotFound || File.ReadAllText(Path.Combine(target, "original.jpg")) != "existing copy" ||
+            File.ReadAllText(Path.Combine(nested, "original.jpg")) != "photo")
+            errors.Add("LOCAL: existing destination or original was overwritten.");
+        var entries = results.Select(result => new ProcessingReportEntry
+        {
+            Article = result.Article, ArticleNotFound = result.ArticleNotFound
+        }).ToArray();
+        var report = new ReportService().Save(entries, root);
+        var text = File.ReadAllText(report.TextPath);
+        if (!ReportService.MissingArticles(entries).SequenceEqual(["12", "789"]) ||
+            !text.Contains(string.Join(Environment.NewLine, "Не найдены артикулы (2)", "12", "789", "")))
+            errors.Add("REPORT: missing articles must form a reusable list in input order.");
+        Console.WriteLine("Local catalog copy, conflicts and missing-article list checked.");
+    }
+    finally { Directory.Delete(root, true); }
+}
+
+static void CheckCatalogFallback(List<string> errors)
+{
+    var root = Directory.CreateTempSubdirectory("wb-fallback-").FullName;
+    try
+    {
+        var source = Path.Combine(root, "Архив");
+        var nested = Directory.CreateDirectory(Path.Combine(source, "Обувь", "00222_legacy", "Ракурсы")).FullName;
+        File.WriteAllText(Path.Combine(nested, "a.jpg"), "photo");
+        File.WriteAllText(Path.Combine(nested, "b.MP4"), "video");
+        Directory.CreateDirectory(Path.Combine(source, "111"));
+        Directory.CreateDirectory(Path.Combine(source, "444"));
+        SiteDownloadResult[] online =
+        [
+            new() { Article = "111", DownloadedImageCount = 2, FolderPath = "online" },
+            new() { Article = "222", ArticleNotFound = true },
+            new() { Article = "333", ArticleNotFound = true },
+            new() { Article = "444", FailureReason = "Ошибка скачивания" }
+        ];
+        var dest = Path.Combine(root, "Результат");
+        var merged = LocalCatalogImporter.ResolveMissing(online, source, dest, null, default);
+        if (!ReferenceEquals(merged[0], online[0]) || !ReferenceEquals(merged[3], online[3]) ||
+            Directory.Exists(Path.Combine(dest, "111")) || Directory.Exists(Path.Combine(dest, "444")))
+            errors.Add("FALLBACK: only online catalog misses may trigger a copy.");
+        if (!merged[1].FolderCopied || !merged[1].FromLocalCatalog || merged[1].ArticleNotFound ||
+            !File.Exists(Path.Combine(dest, "00222_legacy", "Ракурсы", "a.jpg")) || !merged[2].ArticleNotFound)
+            errors.Add("FALLBACK: recovered and unresolved articles were not merged correctly.");
+        var entries = merged.Select(item => new ProcessingReportEntry { Article = item.Article,
+            ArticleNotFound = item.ArticleNotFound, Source = item.FromLocalCatalog ? "Локальный каталог" : "Сайт OutmaxShop",
+            DownloadedImages = item.DownloadedImageCount }).ToArray();
+        var report = File.ReadAllText(new ReportService().Save(entries, root).TextPath);
+        if (!ReportService.MissingArticles(entries).SequenceEqual(["333"]) ||
+            !report.Contains("Скопировано фотографий: 1") || !report.Contains("Скачано фотографий: 2"))
+            errors.Add("FALLBACK: mixed-source report counts are incorrect.");
+        var unavailable = LocalCatalogImporter.ResolveMissing(online, Path.Combine(root, "Нет папки"), dest, null, default);
+        if (!ReferenceEquals(unavailable[0], online[0]) || !unavailable[1].ArticleNotFound || unavailable[1].FailureReason == null)
+            errors.Add("FALLBACK: an unavailable local catalog must preserve online results and report the reason.");
+        var videos = LocalCatalogImporter.ResolveMissing(online, source, Path.Combine(root, "Видео"), null, default, videosOnly: true);
+        if (videos[1].DownloadedVideos != 1 || videos[1].DownloadedImageCount != 0 ||
+            Directory.GetFiles(videos[1].FolderPath!, "*", SearchOption.AllDirectories).Length != 1)
+            errors.Add("FALLBACK: video-only mode copied unexpected media.");
+        Console.WriteLine("Online-to-local fallback, mixed report and video-only copy checked.");
+    }
+    finally { Directory.Delete(root, true); }
+}
+
 static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
 {
     for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
@@ -229,7 +327,22 @@ static void CheckPrimaryButtonContrast(List<string> errors, bool captureUi)
         var resultOptions = (FrameworkElement)mainWindow.FindName("ResultOptionsPanel");
         var downloadHint = (FrameworkElement)mainWindow.FindName("DownloadOnlyHint");
         var selectAll = (CheckBox)mainWindow.FindName("SelectAllCheckBox");
+        var localMode = (RadioButton)mainWindow.FindName("LocalSourceMode");
+        localMode.IsChecked = true;
+        if (((FrameworkElement)mainWindow.FindName("LocalCatalogHeader")).Visibility != Visibility.Visible ||
+            ((FrameworkElement)mainWindow.FindName("OnlineCatalogHeader")).Visibility != Visibility.Collapsed)
+            errors.Add("UI: catalog mode does not show the local folder selector.");
+        mainWindow.Packs.Add(new ProductPack(@"C:\Товары\123"));
         siteMode.IsChecked = true;
+        if (mainWindow.Packs.Count != 0) errors.Add("UI: changing article source retained previous packs.");
+        var fallback = (CheckBox)mainWindow.FindName("FallbackCheckBox");
+        var selector = (FrameworkElement)mainWindow.FindName("LocalCatalogHeader");
+        if (fallback.IsChecked == true || fallback.Visibility != Visibility.Visible || selector.Visibility != Visibility.Collapsed)
+            errors.Add("UI: internet-to-catalog fallback must be opt-in.");
+        fallback.IsChecked = true;
+        if (selector.Visibility != Visibility.Visible) errors.Add("UI: enabling fallback must show the saved folder selector.");
+        fallback.IsChecked = false;
+        if (selector.Visibility != Visibility.Collapsed) errors.Add("UI: disabling fallback must hide the catalog selector.");
         downloadOnly.IsChecked = true;
         if (resultOptions.Visibility != Visibility.Collapsed || downloadHint.Visibility != Visibility.Visible)
             errors.Add("UI: download-only mode does not simplify the result panel.");

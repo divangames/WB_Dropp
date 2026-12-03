@@ -18,19 +18,24 @@ public sealed class ReportService
         return new ReportFiles(textPath);
     }
 
+    public static string[] MissingArticles(IEnumerable<ProcessingReportEntry> entries) =>
+        entries.Where(item => item.ArticleNotFound).Select(item => item.Article).Distinct().ToArray();
+
     private static void WriteText(
         IEnumerable<ProcessingReportEntry> entries,
         string path,
         ReportRunSummary? runSummary)
     {
         var items = entries.ToList();
-        var ready = items.Count(item => item.Status is "Готово" or "Скачано");
+        var ready = items.Count(item => item.Status is "Готово" or "Скачано" or "Скопировано");
         var partial = items.Count(item => item.Status == "Частично готово");
         var skipped = items.Count(item => item.Status is "Пропущено" or "Ошибка");
         var inactive = items.Count(item => item.Status is "Остановлено" or "Не выбрано");
         var completedArticles = ready + partial;
         var inputPhotos = items.Sum(item => item.InputImages);
-        var downloadedPhotos = items.Sum(item => item.DownloadedImages);
+        var local = items.Where(item => item.Source == "Локальный каталог").ToList();
+        var copiedPhotos = local.Sum(item => item.DownloadedImages);
+        var downloadedPhotos = items.Sum(item => item.DownloadedImages) - copiedPhotos;
         var processedPhotos = items.Sum(item => item.ProcessedImages);
         var startedAt = runSummary?.StartedAt ?? DateTime.Now;
         var finishedAt = runSummary?.FinishedAt ?? DateTime.Now;
@@ -49,18 +54,30 @@ public sealed class ReportService
             .AppendLine($"   {(partial > 0 ? "❌" : "✅")} Частично готово: {partial}")
             .AppendLine($"   {(skipped > 0 ? "❌" : "✅")} Пропущено / ошибок: {skipped}")
             .AppendLine($"   Остановлено / не выбрано: {inactive}")
-            .AppendLine($"   🖼️ Всего входных фотографий: {inputPhotos}")
-            .AppendLine($"   ⬇️ Скачано фотографий: {downloadedPhotos}")
+            .AppendLine($"   🖼️ Всего входных фотографий: {inputPhotos}");
+        if (local.Count == 0 || local.Count < items.Count)
+            builder.AppendLine($"   ⬇️ Скачано фотографий: {downloadedPhotos}");
+        if (local.Count > 0)
+            builder.AppendLine($"   Скопировано фотографий: {copiedPhotos}");
+        builder
             .AppendLine($"   🖼️ Обработано фотографий: {processedPhotos}")
             .AppendLine()
             .AppendLine(new string('═', 68));
+
+        var missing = MissingArticles(items);
+        if (missing.Length > 0)
+        {
+            builder.AppendLine().AppendLine($"Не найдены артикулы ({missing.Length})");
+            foreach (var article in missing) builder.AppendLine(article);
+            builder.AppendLine();
+        }
 
         foreach (var item in items)
         {
             var icon = item.Status switch
             {
                 "Готово" => "✅",
-                "Скачано" => "✅",
+                "Скачано" or "Скопировано" => "✅",
                 "Частично готово" => "❌",
                 "Ожидает обработки" => "⏳",
                 "Остановлено" => "⏹️",
@@ -79,7 +96,7 @@ public sealed class ReportService
             if (item.Source.Contains("Сайт", StringComparison.OrdinalIgnoreCase))
                 builder.AppendLine($"   ⬇️ Загрузка: {item.DownloadStatus}; скачано {item.DownloadedImages}/{item.CatalogImages}; ошибок {item.DownloadErrors}");
             if (item.RequestedVideos > 0)
-                builder.AppendLine($"   {(item.DownloadedVideos + item.ExistingVideos == item.RequestedVideos ? "✅" : "❌")} Видео: скачано {item.DownloadedVideos}, уже в папке {item.ExistingVideos}, запрошено {item.RequestedVideos}");
+                builder.AppendLine($"   {(item.DownloadedVideos + item.ExistingVideos == item.RequestedVideos ? "✅" : "❌")} Видео: {(item.Source == "Локальный каталог" ? "скопировано" : "скачано")} {item.DownloadedVideos}, уже в папке {item.ExistingVideos}, запрошено {item.RequestedVideos}");
 
             if (runSummary?.DownloadOnly == true)
             {
